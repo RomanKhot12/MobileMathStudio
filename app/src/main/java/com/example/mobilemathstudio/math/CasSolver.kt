@@ -136,6 +136,19 @@ object CasSolver {
         return MathEngine.formatNumber(value)
     }
 
+    /**
+     * Exact text keeps a reduced fraction. A decimal literal is rewritten only
+     * when it is a short rational; irrationals such as √2 stay untouched.
+     */
+    internal fun restoreFractions(text: String): String =
+        DECIMAL_LITERAL.replace(text) { match ->
+            val value = match.value.toDoubleOrNull() ?: return@replace match.value
+            val exact = formatExact(value)
+            if ('.' in exact) match.value else exact
+        }
+
+    private val DECIMAL_LITERAL = Regex("""(?<![A-Za-z0-9./])[+-]?\d+\.\d+""")
+
     private fun solutionsOf(variable: String, roots: List<Double>): SolveOutcome {
         val ordered = unique(roots)
         if (ordered.isEmpty()) return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)

@@ -11,6 +11,13 @@ object MathEngine {
 
     fun solve(raw: String): SolveOutcome {
         return try {
+            val prepared = SymjaEngine.prepareUserInput(raw)
+            // `ix - 3 = 0` is an equation in x over the imaginaries. Real mode
+            // solves it exactly, then drops every root whose imaginary part is not zero.
+            if (SymjaEngine.hasImaginaryUnit(prepared)) {
+                val complex = SymjaEngine.solveComplex(prepared)
+                return if ('=' in prepared) realsOnly(complex) else complex
+            }
             if (CasSolver.looksLikeOde(raw)) return SymjaEngine.solve(raw)
             InequalityDomainSolver.solve(raw)?.let { return it }
             CasSolver.solve(raw)?.let { return it }
@@ -22,6 +29,52 @@ object MathEngine {
                 SolveOutcome.Error("Could not evaluate", 0, 0)
             }
         }
+    }
+
+    /** Keeps real roots. An equation whose every root has Im ≠ 0 is [SolveMessages.NO_REAL]. */
+    private fun realsOnly(outcome: SolveOutcome): SolveOutcome = when (outcome) {
+        is SolveOutcome.Solutions -> {
+            val decimals = outcome.decimalLines
+            val exact = mutableListOf<String>()
+            val decimal = mutableListOf<String>()
+            outcome.exactLines.forEachIndexed { index, line ->
+                if (line.isBlank()) {
+                    if (exact.lastOrNull()?.isNotBlank() == true) {
+                        exact += ""
+                        if (decimals != null) decimal += ""
+                    }
+                    return@forEachIndexed
+                }
+                if (hasImaginaryUnit(line)) return@forEachIndexed
+                exact += line
+                if (decimals != null) decimal += decimals.getOrElse(index) { line }
+            }
+            while (exact.lastOrNull()?.isBlank() == true) {
+                exact.removeAt(exact.lastIndex)
+                if (decimal.isNotEmpty()) decimal.removeAt(decimal.lastIndex)
+            }
+            if (exact.none { it.isNotBlank() }) {
+                SolveOutcome.Info(SolveMessages.NO_REAL)
+            } else {
+                outcome.copy(
+                    exactLines = exact,
+                    decimalLines = decimals?.let { decimal.takeIf { lines -> lines != exact } },
+                )
+            }
+        }
+        else -> outcome
+    }
+
+    private fun hasImaginaryUnit(text: String): Boolean =
+        Regex("""(?<![A-Za-z])i(?![A-Za-z])""").containsMatchIn(text)
+
+    /**
+     * Complex branch. The real [solve] path is unchanged and stays the default.
+     */
+    fun solveComplex(raw: String): SolveOutcome = try {
+        SymjaEngine.solveComplex(raw)
+    } catch (_: Throwable) {
+        SolveOutcome.Error("Could not evaluate", 0, 0)
     }
 
     /** Solve a system of equations or 1-variable inequalities (2+). Never throws to UI. */
@@ -55,8 +108,11 @@ object MathEngine {
                     val unknowns = collectUnknowns(source)
                     when {
                         unknowns.isEmpty() -> {
-                            val text = formatNumber(evaluate(source, emptyMap()))
-                            SolveOutcome.Value(exact = text, decimal = text)
+                            val number = evaluate(source, emptyMap())
+                            SolveOutcome.Value(
+                                exact = CasSolver.formatExact(number),
+                                decimal = formatNumber(number),
+                            )
                         }
                         unknowns.size == 1 -> {
                             SolveOutcome.Info("Expression contains unknown ${unknowns.first()}. Add \"=\" to solve.")
@@ -121,23 +177,15 @@ object MathEngine {
                 else SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
             }
             if (abs(a) < 1e-12) {
-                val text = "$variable = ${formatNumber(-c / b)}"
-                return SolveOutcome.Solutions(exactLines = listOf(text), decimalLines = listOf(text))
+                return rootLines(variable, listOf(-c / b))
             }
             val disc = b * b - 4 * a * c
             return when {
                 disc < -1e-9 -> SolveOutcome.Info(SolveMessages.NO_REAL)
-                abs(disc) <= 1e-9 -> {
-                    val text = "$variable = ${formatNumber(-b / (2 * a))}"
-                    SolveOutcome.Solutions(exactLines = listOf(text), decimalLines = listOf(text))
-                }
+                abs(disc) <= 1e-9 -> rootLines(variable, listOf(-b / (2 * a)))
                 else -> {
                     val s = sqrt(disc)
-                    val lines = listOf(
-                        "$variable = ${formatNumber((-b + s) / (2 * a))}",
-                        "$variable = ${formatNumber((-b - s) / (2 * a))}",
-                    )
-                    SolveOutcome.Solutions(exactLines = lines, decimalLines = lines)
+                    rootLines(variable, listOf((-b + s) / (2 * a), (-b - s) / (2 * a)))
                 }
             }
         }
@@ -158,10 +206,17 @@ object MathEngine {
             }
         }
         return if (roots.isEmpty()) SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
-        else {
-            val lines = roots.sorted().map { "$variable = ${formatNumber(it)}" }
-            SolveOutcome.Solutions(exactLines = lines, decimalLines = lines)
-        }
+        else rootLines(variable, roots.sorted())
+    }
+
+    /** Exact channel is a reduced fraction when the root is rational; ≈ is the decimal. */
+    private fun rootLines(variable: String, roots: List<Double>): SolveOutcome {
+        val exact = roots.map { "$variable = ${CasSolver.formatExact(it)}" }
+        val decimal = roots.map { "$variable = ${formatNumber(it)}" }
+        return SolveOutcome.Solutions(
+            exactLines = exact,
+            decimalLines = decimal.takeIf { it != exact },
+        )
     }
 
     private fun integrate(source: String): SolveOutcome {
@@ -292,7 +347,8 @@ object MathEngine {
                 while (j < source.length && source[j].isLetterOrDigit()) j++
                 val name = source.substring(i, j)
                 val key = name.lowercase()
-                if (key !in CONSTANTS && key !in FUNCTIONS) unknowns += name
+                // `I` is the imaginary unit after [SymjaEngine.prepareUserInput], not an unknown.
+                if (name != "I" && key !in CONSTANTS && key !in FUNCTIONS) unknowns += name
                 i = j
             } else {
                 i++

@@ -18,6 +18,8 @@ object SymjaEngine {
 
     /** √ immediately followed by a bare number or identifier. */
     private val BARE_ROOT = Regex("""√(\d+(?:\.\d+)?|[A-Za-z]\w*)""")
+    private val BARE_I = Regex("""(?<![A-Za-z])I(?![A-Za-z])""")
+    private val BARE_I_PRETTY = Regex("""(?<![A-Za-z])i(?![A-Za-z])""")
 
     private fun eval(): ExprEvaluator {
         Log4jCallerFix.install()
@@ -70,6 +72,11 @@ object SymjaEngine {
             }
             val vars = equations.flatMap { MathEngine.collectUnknowns(it) }.distinct().sorted()
             if (vars.isEmpty()) return SolveOutcome.Info("No unknowns in system")
+            // Powers make Symja's exact Solve stall or report an empty set.
+            // The real Newton search is bounded and checks every residual.
+            if (equations.any { '^' in it }) {
+                NonlinearSystem.solve(equations, vars)?.let { return it }
+            }
             val eqList = symjaEqs.joinToString(",")
             val varList = vars.joinToString(",")
             val solved = runCatching { e.evaluate("Solve({$eqList},{$varList})") }.getOrNull()
@@ -79,10 +86,19 @@ object SymjaEngine {
             val seen = linkedSetOf<String>()
             val exactLines = mutableListOf<String>()
             val decimalLines = mutableListOf<String>()
+            var droppedImaginary = false
             for (set in sets) {
                 if (set.isEmpty()) continue
+                if (set.any { !isRealSolution(it.second) }) {
+                    droppedImaginary = true
+                    continue
+                }
                 // One variable per line: "x = 2" above "y = 3", never comma-joined.
-                val exact = set.map { (name, value) -> "$name = ${pretty(value)}" }
+                val exact = set.map { (name, value) -> "$name = ${shownValue(value)}" }
+                if (exact.any { !prettyIsReal(it.substringAfter('=')) }) {
+                    droppedImaginary = true
+                    continue
+                }
                 if (!seen.add(exact.joinToString("\n"))) continue
                 if (exactLines.isNotEmpty()) {
                     exactLines += ""
@@ -90,7 +106,7 @@ object SymjaEngine {
                 }
                 exactLines += exact
                 decimalLines += set.map { (name, value) ->
-                    "$name = ${numericOrNull(value) ?: pretty(value)}"
+                    "$name = ${numericOrNull(value) ?: shownValue(value)}"
                 }
             }
             if (exactLines.isNotEmpty()) {
@@ -101,9 +117,10 @@ object SymjaEngine {
                 )
             }
 
+            NonlinearSystem.solve(equations, vars)?.let { return it }
             // Symja gave up: try a plain numeric linear solve before reporting failure.
             numericLinearSolve(equations, vars)?.let { return it }
-            SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+            SolveOutcome.Info(if (droppedImaginary) SolveMessages.NO_REAL else SolveMessages.NO_SOLUTIONS)
         } catch (_: Throwable) {
             runCatching {
                 val vars = equations.flatMap { MathEngine.collectUnknowns(it) }.distinct().sorted()
@@ -171,8 +188,12 @@ object SymjaEngine {
         val tolerance = 1e-6 * (1.0 + base.maxOf { abs(it) })
         if (check.any { abs(it) > tolerance }) return null
 
-        val lines = vars.map { name -> "$name = ${MathEngine.formatNumber(solution.getValue(name))}" }
-        return SolveOutcome.Solutions(exactLines = lines, decimalLines = lines)
+        val exact = vars.map { name -> "$name = ${NonlinearSystem.exactish(solution.getValue(name))}" }
+        val decimal = vars.map { name -> "$name = ${MathEngine.formatNumber(solution.getValue(name))}" }
+        return SolveOutcome.Solutions(
+            exactLines = exact,
+            decimalLines = decimal.takeIf { it != exact },
+        )
     }
 
     private fun looksLikeODE(source: String): Boolean {
@@ -341,7 +362,7 @@ object SymjaEngine {
         val e = eval()
         val simplified = e.evaluate("Simplify($symja)") ?: e.evaluate(symja)
             ?: return SolveOutcome.Error("Cannot evaluate")
-        val exact = pretty(simplified)
+        val exact = shownValue(simplified)
         val decimal = runCatching { formatDecimal(e.evaluate("N($symja)")!!) }.getOrNull()
         return SolveOutcome.Value(exact = exact, decimal = decimal, latex = exact)
     }
@@ -371,14 +392,23 @@ object SymjaEngine {
         val unique = linkedSetOf<String>()
         val exactLines = mutableListOf<String>()
         val decimalLines = mutableListOf<String>()
+        var droppedImaginary = false
 
         for (cand in candidates) {
             val key = pretty(cand)
             if (!unique.add(key)) continue
             val parametric = isParametric(cand)
-            if (!parametric && !isRealSolution(cand)) continue
+            if (!parametric && !isRealSolution(cand)) {
+                droppedImaginary = true
+                continue
+            }
             if (!parametric && !satisfiesOriginal(raw, cand, variable)) continue
-            exactLines += "$variable = ${pretty(cand)}"
+            val shown = shownValue(cand)
+            if (!prettyIsReal(shown)) {
+                droppedImaginary = true
+                continue
+            }
+            exactLines += "$variable = $shown"
             if (!parametric) {
                 runCatching {
                     decimalLines += "$variable = ${formatDecimal(e.evaluate("N($cand)")!!)}"
@@ -391,7 +421,7 @@ object SymjaEngine {
             TrigSymbolic.solve(raw)?.let { return it }
             RadicalSymbolic.solve(raw)?.let { return it }
             CasSolver.solve(raw)?.let { return it }
-            return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+            return SolveOutcome.Info(if (droppedImaginary) SolveMessages.NO_REAL else SolveMessages.NO_SOLUTIONS)
         }
 
         // If trig pattern applies and gives cleaner symbolic form, prefer it
@@ -424,11 +454,38 @@ object SymjaEngine {
      * rather than handing a school student ±i. Symbolic families (2πk + …)
      * cannot be evaluated numerically and are kept.
      */
+    /**
+     * Real mode is closed: a value is kept only when its imaginary part is
+     * numerically zero. A bare `I` that cannot be proved real is dropped.
+     */
     private fun isRealSolution(candidate: IExpr): Boolean = runCatching {
-        val imaginary = eval().evaluate("Im(N($candidate))") ?: return true
-        if (imaginary.isSymbol || imaginary.isAST) return true
-        abs(imaginary.evalDouble()) < 1e-9
-    }.getOrElse { true }
+        val text = candidate.toString()
+        val looksImaginary = text.contains("Complex") || BARE_I.containsMatchIn(text)
+        val imaginary = eval().evaluate("Im($candidate)")
+        val numeric = imaginary?.let { eval().evaluate("N($it)") }
+        if (numeric != null && !numeric.isAST && !numeric.isSymbol) {
+            return abs(numeric.evalDouble()) < 1e-8
+        }
+        !looksImaginary
+    }.getOrElse {
+        val text = candidate.toString()
+        !(text.contains("Complex") || BARE_I.containsMatchIn(text))
+    }
+
+    /** Right-hand side after pretty-printing. A standalone `i` is the imaginary unit. */
+    private fun prettyIsReal(value: String): Boolean = !BARE_I_PRETTY.containsMatchIn(value)
+
+    private fun shownValue(expr: IExpr): String {
+        val printed = pretty(expr)
+        val needsCanonical = '.' in printed || ('*' in printed && '/' in printed) || "Complex" in printed
+        val canonical = if (!needsCanonical) {
+            printed
+        } else {
+            val exact = runCatching { eval().evaluate("Together(Cancel(Simplify($expr)))") }.getOrNull()
+            if (exact != null) pretty(exact) else printed
+        }
+        return CasSolver.restoreFractions(NonlinearSystem.foldUnitFractions(canonical))
+    }
 
     private fun satisfiesOriginal(raw: String, candidate: IExpr, variable: String): Boolean {
         return try {
@@ -674,4 +731,170 @@ object SymjaEngine {
         if (c.isLetter()) return false
         return true
     }
+
+    /**
+     * `ix` is the product of the imaginary unit and `x`, not a variable named ix.
+     * Function names (`sin`, `integral`, …) are left whole.
+     */
+    fun prepareUserInput(raw: String): String = promoteImaginaryUnit(splitImaginaryProducts(raw))
+
+    fun hasImaginaryUnit(prepared: String): Boolean = BARE_I.containsMatchIn(prepared)
+
+    private val RESERVED_WORDS = setOf(
+        "sin", "cos", "tan", "cot", "asin", "acos", "atan",
+        "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
+        "ln", "log", "sqrt", "abs", "exp", "lim", "sum",
+        "integral", "infinity", "pi", "im", "re", "arg",
+    )
+
+    private fun splitImaginaryProducts(raw: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            val boundary = i == 0 || !raw[i - 1].isLetter()
+            if (boundary && (c == 'i' || c == 'I')) {
+                var j = i + 1
+                while (j < raw.length && raw[j].isLetter()) j++
+                val token = raw.substring(i, j)
+                if (token.lowercase() in RESERVED_WORDS) {
+                    sb.append(token)
+                    i = j
+                    continue
+                }
+                if (j > i + 1) {
+                    sb.append(c).append('*').append(raw.substring(i + 1, j))
+                    i = j
+                    continue
+                }
+                val next = raw.getOrNull(i + 1)
+                if (next != null && (next.isDigit() || next == '(')) {
+                    sb.append(c).append('*')
+                    i++
+                    continue
+                }
+            }
+            sb.append(c)
+            i++
+        }
+        return sb.toString()
+    }
+
+    fun solveComplex(raw: String): SolveOutcome = synchronized(lock) {
+        val source = raw.trim()
+        if (source.isBlank()) return SolveOutcome.Error("Empty expression", 0, 0)
+        val prepared = prepareUserInput(source)
+        val symja = toSymjaInput(prepared)
+        val e = eval()
+        if ('=' !in prepared) {
+            val value = runCatching { e.evaluate("Simplify(Expand($symja))") }.getOrNull()
+                ?: runCatching { e.evaluate(symja) }.getOrNull()
+                ?: return SolveOutcome.Error("Cannot evaluate")
+            val exact = algebraicForm(value)
+            val decimal = complexDecimal(value)
+            return SolveOutcome.Value(exact = exact, decimal = decimal, latex = exact)
+        }
+        val variable = MathEngine.collectUnknowns(prepared).singleOrNull() ?: "x"
+        // Exact Solve / Reduce first. N() is only the decimal column, never the answer.
+        val solved = runCatching { e.evaluate("Solve($symja, $variable)") }.getOrNull()
+        var roots = extractSolutions(solved)
+        if (roots.isEmpty()) {
+            val reduced = runCatching { e.evaluate("Reduce($symja, $variable)") }.getOrNull()
+            roots = extractSolutions(reduced)
+        }
+        if (roots.isEmpty()) {
+            return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+        }
+        val exactLines = mutableListOf<String>()
+        val decimalLines = mutableListOf<String>()
+        val seen = linkedSetOf<String>()
+        for (root in roots) {
+            val shown = algebraicForm(root)
+            val line = "$variable = $shown"
+            if (!seen.add(line)) continue
+            exactLines += line
+            decimalLines += "$variable = ${complexDecimal(root) ?: shown}"
+        }
+        SolveOutcome.Solutions(
+            exactLines = exactLines,
+            decimalLines = decimalLines.takeIf { it != exactLines },
+            latex = exactLines.joinToString(", "),
+        )
+    }
+
+    /**
+     * A bare `i` is the imaginary unit when the equation is in another
+     * variable, or when the input is an expression (`i^3`). If `i` is the
+     * only unknown in an equation, it stays a variable.
+     */
+    private fun promoteImaginaryUnit(raw: String): String {
+        val letters = Regex("""[A-Za-z]+""").findAll(raw).map { it.value }.toSet()
+        val functions = setOf(
+            "sin", "cos", "tan", "cot", "asin", "acos", "atan",
+            "ln", "log", "sqrt", "abs", "re", "im", "arg",
+        )
+        val names = letters.filter { it.lowercase() !in functions && it != "i" && it != "I" }
+        val iIsUnit = names.isNotEmpty() || '=' !in raw
+        if (!iIsUnit) return raw
+        return Regex("""(?<![A-Za-z])i(?![A-Za-z])""").replace(raw, "I")
+    }
+
+    private fun algebraicForm(expr: IExpr): String {
+        val e = eval()
+        val re = runCatching { e.evaluate("Simplify(Re($expr))") }.getOrNull()
+        val im = runCatching { e.evaluate("Simplify(Im($expr))") }.getOrNull()
+        if (re != null && im != null && isFiniteComplexPart(re) && isFiniteComplexPart(im)) {
+            val joined = joinReIm(pretty(re), pretty(im))
+            if (joined != null) return CasSolver.restoreFractions(joined)
+        }
+        return CasSolver.restoreFractions(cleanupImaginary(pretty(expr)))
+    }
+
+    private fun isFiniteComplexPart(expr: IExpr): Boolean {
+        val s = expr.toString()
+        return "C(" !in s && "C[" !in s && "Infinity" !in s && "Indeterminate" !in s
+    }
+
+    private fun joinReIm(reRaw: String, imRaw: String): String? {
+        val re = reRaw.trim()
+        val im = imRaw.trim()
+        if (re.isEmpty() || im.isEmpty()) return null
+        val imZero = im == "0" || im == "0.0" || im == "-0"
+        val reZero = re == "0" || re == "0.0" || re == "-0"
+        if (imZero) return re
+        val imag = imagTerm(im) ?: return null
+        if (reZero) return imag
+        return if (imag.startsWith("-")) "$re - ${imag.drop(1).trim()}" else "$re + $imag"
+    }
+
+    private fun imagTerm(im: String): String? {
+        val trimmed = im.trim().removePrefix("+")
+        val negative = trimmed.startsWith("-")
+        val mag = trimmed.removePrefix("-").trim()
+        if (mag.isEmpty() || mag.any { it == '+' || it == '-' || it == ' ' }) return null
+        val core = if (mag == "1") "i" else {
+            val coeff = if (mag.any { it == '/' || it == '√' || it == '*' }) "($mag)" else mag
+            "${coeff}i"
+        }
+        return if (negative) "-$core" else core
+    }
+
+    private fun cleanupImaginary(raw: String): String {
+        var s = raw
+            .replace("Complex[", "")
+            .replace(Regex("""\(\s*-?1\s*\)\s*\*\s*I\b"""), "I")
+            .replace(Regex("""(?<![A-Za-z0-9])1\s*\*\s*I\b"""), "I")
+            .replace(Regex("""(?<![A-Za-z0-9])-1\s*\*\s*I\b"""), "-I")
+            .replace(Regex("""\bI\s*\*\s*1\b"""), "I")
+        s = s.replace(Regex("""\bI\b"""), "i")
+        return s
+    }
+
+    private fun complexDecimal(expr: IExpr): String? = runCatching {
+        val e = eval()
+        val re = e.evaluate("N(Re($expr))") ?: return null
+        val im = e.evaluate("N(Im($expr))") ?: return null
+        if (re.isAST || im.isAST) return null
+        joinReIm(MathEngine.formatNumber(re.evalDouble()), MathEngine.formatNumber(im.evalDouble()))
+    }.getOrNull()
 }
