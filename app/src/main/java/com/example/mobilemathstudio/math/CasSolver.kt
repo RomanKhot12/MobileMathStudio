@@ -100,6 +100,25 @@ object CasSolver {
     internal fun compactExpr(raw: String): String = MathEngine.normalizeForCheck(raw)
         .replace("sqrt", "√", ignoreCase = true)
 
+    /**
+     * `0.4` and `2.5` are decimal *literals*, so they become `2/5` and `5/2`
+     * before an equation is solved. The expression evaluator is not this path:
+     * callers apply it only when the input contains `=`.
+     */
+    internal fun rationalizeDecimalLiterals(raw: String): String =
+        DECIMAL_LITERAL_EQ.replace(raw) { match ->
+            val whole = match.groupValues[1].ifEmpty { "0" }
+            val frac = match.groupValues[2]
+            val numerator = java.math.BigInteger(whole + frac)
+            val denominator = java.math.BigInteger.TEN.pow(frac.length)
+            val divisor = numerator.gcd(denominator)
+            val n = numerator / divisor
+            val d = denominator / divisor
+            if (d == java.math.BigInteger.ONE) n.toString() else "(${n}/${d})"
+        }
+
+    private val DECIMAL_LITERAL_EQ = Regex("""(?<![A-Za-z0-9.])(\d*)\.(\d+)""")
+
     internal fun splitTopLevel(input: String, sep: Char): List<String> {
         val out = mutableListOf<String>()
         var depth = 0
@@ -352,9 +371,102 @@ object CasSolver {
         else solutionsOf(variable, roots)
     }
 
+    /**
+     * One top-level division. `(1)/(2)x` is `((1)*x)/(2)`, matching the
+     * evaluator: the slash binds only the next factor, then juxtaposition multiplies.
+     * A sum after that factor (`x/(2)+1`) is left for the polynomial / Symja path.
+     */
     private fun numDen(expr: String): Pair<String, String> {
-        val parts = splitTopLevel(expr, '/')
-        return if (parts.size == 2) parts[0] to parts[1] else expr to "1"
+        val slash = topLevelChar(expr, '/') ?: return expr to "1"
+        if (topLevelChar(expr.substring(slash + 1), '/') != null) return expr to "1"
+        val numerator = expr.substring(0, slash)
+        val (factor, rest) = splitFactor(expr.substring(slash + 1))
+        if (factor.isEmpty()) return expr to "1"
+        if (rest.isNotEmpty() && topLevelChar(rest, '+') != null) return expr to "1"
+        if (rest.isNotEmpty() && topLevelMinus(rest)) return expr to "1"
+        val num = if (rest.isEmpty()) numerator else "($numerator)*($rest)"
+        return num to factor
+    }
+
+    private fun topLevelChar(expr: String, target: Char): Int? {
+        var depth = 0
+        var bars = 0
+        for (i in expr.indices) {
+            when (expr[i]) {
+                '(', '[' -> depth++
+                ')', ']' -> depth--
+                '|' -> bars = 1 - bars
+                else -> if (depth == 0 && bars == 0 && expr[i] == target) return i
+            }
+        }
+        return null
+    }
+
+    /** A minus that starts a new term, not the sign of a factor (`-x`). */
+    private fun topLevelMinus(expr: String): Boolean {
+        var depth = 0
+        var bars = 0
+        for (i in expr.indices) {
+            when (expr[i]) {
+                '(', '[' -> depth++
+                ')', ']' -> depth--
+                '|' -> bars = 1 - bars
+                '-' -> if (depth == 0 && bars == 0 && i > 0 && expr[i - 1] != '^') return true
+            }
+        }
+        return false
+    }
+
+    /** The next power (`(x-1)`, `2`, `b^2`). The remainder is what multiplies the fraction. */
+    private fun splitFactor(input: String): Pair<String, String> {
+        if (input.isEmpty()) return "" to ""
+        var end = 0
+        if (input[0] == '(') {
+            var depth = 0
+            for (i in input.indices) {
+                when (input[i]) {
+                    '(' -> depth++
+                    ')' -> {
+                        depth--
+                        if (depth == 0) {
+                            end = i + 1
+                            break
+                        }
+                    }
+                }
+            }
+            if (end == 0) return "" to input
+        } else {
+            while (end < input.length && (input[end].isLetterOrDigit() || input[end] == '.')) end++
+            if (end == 0) return "" to input
+        }
+        if (end < input.length && input[end] == '^') {
+            val expStart = end + 1
+            if (expStart < input.length && input[expStart] == '(') {
+                var depth = 0
+                for (i in expStart until input.length) {
+                    when (input[i]) {
+                        '(' -> depth++
+                        ')' -> {
+                            depth--
+                            if (depth == 0) {
+                                end = i + 1
+                                break
+                            }
+                        }
+                    }
+                }
+            } else {
+                var j = expStart
+                if (j < input.length && (input[j] == '+' || input[j] == '-')) j++
+                val mark = j
+                while (j < input.length && (input[j].isLetterOrDigit() || input[j] == '.')) j++
+                if (j > mark) end = j
+            }
+        }
+        var rest = input.substring(end)
+        if (rest.startsWith("*")) rest = rest.substring(1)
+        return input.substring(0, end) to rest
     }
 
     private fun isConstantZero(expr: String): Boolean {

@@ -94,7 +94,7 @@ object SymjaEngine {
                     continue
                 }
                 // One variable per line: "x = 2" above "y = 3", never comma-joined.
-                val exact = set.map { (name, value) -> "$name = ${shownValue(value)}" }
+                val exact = set.map { (name, value) -> "$name = ${shownRoot(value)}" }
                 if (exact.any { !prettyIsReal(it.substringAfter('=')) }) {
                     droppedImaginary = true
                     continue
@@ -403,7 +403,7 @@ object SymjaEngine {
                 continue
             }
             if (!parametric && !satisfiesOriginal(raw, cand, variable)) continue
-            val shown = shownValue(cand)
+            val shown = shownRoot(cand)
             if (!prettyIsReal(shown)) {
                 droppedImaginary = true
                 continue
@@ -474,6 +474,18 @@ object SymjaEngine {
 
     /** Right-hand side after pretty-printing. A standalone `i` is the imaginary unit. */
     private fun prettyIsReal(value: String): Boolean = !BARE_I_PRETTY.containsMatchIn(value)
+
+    /** Equation and system roots. A machine float from a decimal coefficient becomes a fraction. */
+    private fun shownRoot(expr: IExpr): String {
+        val printed = pretty(expr)
+        if ('.' !in printed) return shownValue(expr)
+        val rational = runCatching { eval().evaluate("Together(Rationalize($expr))") }.getOrNull()
+        if (rational != null) {
+            val better = shownValue(rational)
+            if ('.' !in better) return better
+        }
+        return shownValue(expr)
+    }
 
     private fun shownValue(expr: IExpr): String {
         val printed = pretty(expr)

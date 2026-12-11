@@ -18,18 +18,46 @@ object MathEngine {
                 val complex = SymjaEngine.solveComplex(prepared)
                 return if ('=' in prepared) realsOnly(complex) else complex
             }
-            if (CasSolver.looksLikeOde(raw)) return SymjaEngine.solve(raw)
-            InequalityDomainSolver.solve(raw)?.let { return it }
-            CasSolver.solve(raw)?.let { return it }
-            RadicalSymbolic.solve(raw)?.let { return it }
-            TrigSymbolic.solve(raw)?.let { return it }
-            SymjaEngine.solve(raw)
+            // Decimal literals are rationalized only for equations. `1/2 + 1/3`
+            // and the other expression path stay on the unchanged evaluator.
+            val source = if ('=' in prepared) CasSolver.rationalizeDecimalLiterals(prepared) else prepared
+            if (CasSolver.looksLikeOde(source)) return SymjaEngine.solve(source)
+            InequalityDomainSolver.solve(source)?.let { return it }
+            val drafted = CasSolver.solve(source)
+            if (drafted is SolveOutcome.Solutions && prefersExactSolve(source, drafted)) {
+                val symbolic = SymjaEngine.solve(source)
+                if (symbolic is SolveOutcome.Solutions && !hasDecimalRoot(symbolic)) return symbolic
+            }
+            if (drafted != null) return drafted
+            RadicalSymbolic.solve(source)?.let { return it }
+            TrigSymbolic.solve(source)?.let { return it }
+            SymjaEngine.solve(source)
         } catch (_: Throwable) {
             runCatching { solveLocal(raw) }.getOrElse {
                 SolveOutcome.Error("Could not evaluate", 0, 0)
             }
         }
     }
+
+    /**
+     * A polynomial whose numeric solver could only write a decimal still has an
+     * exact `Solve` form (`√2`, `(-1+√5)/2`). Radicals and trig keep their own ODZ.
+     */
+    private fun prefersExactSolve(raw: String, drafted: SolveOutcome.Solutions): Boolean {
+        if (!hasDecimalRoot(drafted)) return false
+        val compact = raw.replace(" ", "").lowercase()
+        return compact.none { it == '√' || it == '|' } &&
+            !compact.contains("sqrt") &&
+            !compact.contains("sin") &&
+            !compact.contains("cos") &&
+            !compact.contains("tan") &&
+            !compact.contains("log") &&
+            !compact.contains("ln") &&
+            !compact.contains("abs")
+    }
+
+    private fun hasDecimalRoot(outcome: SolveOutcome.Solutions): Boolean =
+        outcome.exactLines.any { '.' in it.substringAfter('=', "") }
 
     /** Keeps real roots. An equation whose every root has Im ≠ 0 is [SolveMessages.NO_REAL]. */
     private fun realsOnly(outcome: SolveOutcome): SolveOutcome = when (outcome) {
@@ -79,7 +107,9 @@ object MathEngine {
 
     /** Solve a system of equations or 1-variable inequalities (2+). Never throws to UI. */
     fun solveSystem(equations: List<String>): SolveOutcome {
-        val cleaned = equations.map { it.trim() }.filter { it.isNotEmpty() }
+        val cleaned = equations
+            .map { CasSolver.rationalizeDecimalLiterals(it.trim()) }
+            .filter { it.isNotEmpty() }
         if (cleaned.size < 2) {
             return SolveOutcome.Error("System needs at least 2 equations", 0, 0)
         }

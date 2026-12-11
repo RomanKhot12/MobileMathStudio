@@ -39,6 +39,56 @@ class ExactFractionComplexTest {
     }
 
     @Test
+    fun equationRootsStayReducedFractionsUntilTheTap() {
+        assertFractionRoot("3x + 2 = 0", "x=-2/3", "x=-0.6666")
+        assertFractionRoot("0.4x = 3", "x=15/2", "x=7.5")
+        assertFractionRoot("0.5x = 1", "x=2", "x=2")
+        assertFractionRoot("2.5x + 1 = 0", "x=-2/5", "x=-0.4")
+        assertFractionRoot("2x^2 - 3x + 1 = 0", null, null)
+    }
+
+    @Test
+    fun linearSystemKeepsReducedFractions() {
+        val outcome = MathEngine.solveSystem(listOf("2x + y = 2", "x - y = 0"))
+        assertTrue("$outcome", outcome is SolveOutcome.Solutions)
+        val solved = outcome as SolveOutcome.Solutions
+        assertEquals(listOf("x=2/3", "y=2/3"), solved.exactLines.map { compact(it) })
+        val decimal = solved.decimalLines!!.map { compact(it) }
+        assertTrue(decimal.toString(), decimal.all { it.contains("0.6666") })
+        val plate = InputCell(
+            position = Offset.Zero,
+            resultExact = solved.exactLines.joinToString("\n"),
+            resultDecimal = solved.decimalLines!!.joinToString("\n"),
+        )
+        assertEquals("x=2/3", compact(plate.resultText!!.lines().first()))
+        assertTrue(compact(plate.copy(showDecimal = true).resultText!!).contains("0.6666"))
+    }
+
+    @Test
+    fun quadraticRootsStayExactUntilTheTap() {
+        val solved = solutions("x^2 = 2")
+        assertTrue(solved.exactLines.toString(), solved.exactLines.all { '√' in it })
+        assertTrue(solved.exactLines.none { '.' in it })
+        assertTrue(solved.decimalLines!!.any { it.contains("1.414") })
+        val golden = solutions("x^2 + x - 1 = 0")
+        assertTrue(golden.exactLines.toString(), golden.exactLines.all { '√' in it && '.' !in it })
+    }
+
+    @Test
+    fun fractionCoefficientIsNotSwallowed() {
+        assertFractionRoot("(1)/(2)x = 3", "x=6", null)
+    }
+
+    @Test
+    fun decimalCoefficientSystemStaysRational() {
+        val outcome = MathEngine.solveSystem(listOf("0.5x + y = 1", "x - y = 1"))
+        assertTrue("$outcome", outcome is SolveOutcome.Solutions)
+        val solved = outcome as SolveOutcome.Solutions
+        assertEquals(listOf("x=4/3", "y=1/3"), solved.exactLines.map { compact(it) })
+        assertTrue(solved.decimalLines!!.joinToString(), solved.decimalLines!!.any { it.contains("1.3333") })
+    }
+
+    @Test
     fun productWithAUnitFractionCollapses() {
         val result = value("x * 1/2")
         assertEquals("x/2", compact(result.exact))
@@ -107,6 +157,19 @@ class ExactFractionComplexTest {
         val complex = MathEngine.solveComplex("√(-9)")
         assertTrue("$complex", complex is SolveOutcome.Value)
         assertTrue((complex as SolveOutcome.Value).exact.replace(" ", "").contains("3i"))
+    }
+
+    private fun assertFractionRoot(equation: String, exact: String?, decimalPrefix: String?) {
+        val solved = solutions(equation)
+        val lines = solved.exactLines.map { compact(it) }
+        if (exact != null) {
+            assertEquals("$equation → $lines", listOf(exact), lines)
+        }
+        assertFalse("$equation exact has a decimal: $lines", lines.any { '.' in it })
+        if (decimalPrefix != null && '.' in decimalPrefix) {
+            val decimal = solved.decimalLines?.map { compact(it) }.orEmpty()
+            assertTrue("$equation decimal $decimal", decimal.any { it.startsWith(decimalPrefix) || it.contains(decimalPrefix.removePrefix("x=")) })
+        }
     }
 
     private fun assertComplexRoots(equation: String, vararg expected: String) {
