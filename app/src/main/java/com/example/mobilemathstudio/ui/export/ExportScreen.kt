@@ -645,6 +645,28 @@ private fun ExportFormulaBody(
                     )
                 }
             }
+            CellKind.Image -> if (BlockPart.Body !in hidden) {
+                PartBox(BlockPart.Body, activePart, accent, onPartBounds) {
+                    com.example.mobilemathstudio.ui.components.CanvasImageContent(
+                        uri = cell.image?.uri.orEmpty(),
+                        widthDp = cell.image?.widthDp ?: 240f,
+                        aspectRatio = cell.image?.aspectRatio ?: 1.333f,
+                        showResizeHandle = false,
+                        onResizeDeltaDp = {},
+                    )
+                }
+            }
+            CellKind.Note -> if (BlockPart.Body !in hidden) {
+                PartBox(BlockPart.Body, activePart, accent, onPartBounds) {
+                    val note = cell.note
+                    Text(
+                        text = note?.text.orEmpty(),
+                        color = PAGE_INK,
+                        fontSize = if (note?.isHeading == true) 20.sp else 15.sp,
+                        fontWeight = if (note?.isHeading == true) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
         }
         val result = cell.resultText
         if (!result.isNullOrBlank() && BlockPart.Result !in hidden) {

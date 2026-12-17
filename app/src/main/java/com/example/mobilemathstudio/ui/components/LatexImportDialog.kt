@@ -52,8 +52,17 @@ fun LatexImportDialog(
 ) {
     val context = LocalContext.current
     val dark = LocalIsDarkTheme.current
-    val primary = if (dark) WinTextPrimary else WinLightTextPrimary
-    val secondary = if (dark) WinTextSecondary else WinLightTextSecondary
+    val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
+    val primary = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val secondary = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextSecondary else WinLightTextSecondary
+    val previewBg = when {
+        pixel -> scheme.surfaceContainerHigh
+        dark -> Color.White.copy(alpha = 0.05f)
+        else -> WinLightSurfaceElevated.copy(alpha = 0.72f)
+    }
+    val previewShape = RoundedCornerShape(if (pixel) 16.dp else 10.dp)
 
     var text by remember { mutableStateOf(clipboardLatex(context).orEmpty()) }
     val preview = remember(text) {
@@ -88,11 +97,8 @@ fun LatexImportDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp, max = 160.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            if (dark) Color.White.copy(alpha = 0.05f) else WinLightSurfaceElevated.copy(alpha = 0.72f),
-                            RoundedCornerShape(10.dp),
-                        )
+                        .clip(previewShape)
+                        .background(previewBg, previewShape)
                         .horizontalScroll(rememberScrollState())
                         .padding(8.dp),
                 ) {

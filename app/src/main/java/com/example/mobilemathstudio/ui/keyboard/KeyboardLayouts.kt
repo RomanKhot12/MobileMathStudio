@@ -12,14 +12,15 @@ object KeyboardLayouts {
         longPressExponent = true,
     )
 
-    fun standard(): List<List<KeySpec>> = listOf(
-        listOf(
-            KeySpec("AC", KeyAction.ClearAll),
-            KeySpec("%", KeyAction.Insert("%")),
-            atom("𝑥", "x"),
-            atom("𝑦", "y"),
-            KeySpec("√", KeyAction.InsertSqrt, icon = KeyIcon.Sqrt),
-        ),
+    fun standard(complex: Boolean = false): List<List<KeySpec>> = listOf(
+        buildList {
+            add(KeySpec("AC", KeyAction.ClearAll))
+            add(KeySpec("%", KeyAction.Insert("%")))
+            add(atom("𝑥", "x"))
+            add(atom("𝑦", "y"))
+            if (complex) add(atom("𝑖", "i"))
+            add(KeySpec("√", KeyAction.InsertSqrt, icon = KeyIcon.Sqrt))
+        },
         listOf(
             KeySpec("𝑥ⁿ", KeyAction.InsertPower, icon = KeyIcon.Power),
             KeySpec("𝑎/𝑏", KeyAction.InsertFraction, icon = KeyIcon.Fraction),
@@ -106,18 +107,22 @@ object KeyboardLayouts {
     )
 
     fun letters(script: LetterScript): List<List<KeySpec>> {
+        val digits = "1234567890"
         val rows = when (script) {
             LetterScript.Latin -> listOf(
+                digits,
                 "qwertyuiop",
                 "asdfghjkl",
                 "zxcvbnm",
             )
             LetterScript.Greek -> listOf(
+                digits,
                 "αβγδεζηθικ",
                 "λμνξοπρστυ",
                 "φχψω",
             )
             LetterScript.Cyrillic -> listOf(
+                digits,
                 "йцукенгшщзхъ",
                 "фывапролджэ",
                 "ячсмитьбю",
@@ -128,8 +133,35 @@ object KeyboardLayouts {
         }
     }
 
-    fun utilityRow(layer: KeyboardLayer, nestedSlot: Boolean = false): List<KeySpec> = buildList {
-        add(KeySpec("f", KeyAction.SwitchLayer(nextLayer(layer)), icon = KeyIcon.Layer))
+    /** Previous / next layout. Drawn beside the hide arrow, not on the digit row. */
+    fun pageKeys(layer: KeyboardLayer): List<KeySpec> = listOf(
+        KeySpec(
+            label = "page-prev",
+            action = KeyAction.SwitchLayer(previousLayer(layer)),
+            icon = KeyIcon.LayerPrev,
+        ),
+        KeySpec(
+            label = "page-next",
+            action = KeyAction.SwitchLayer(nextLayer(layer)),
+            icon = KeyIcon.LayerNext,
+        ),
+    )
+
+    fun utilityRow(
+        layer: KeyboardLayer,
+        nestedSlot: Boolean = false,
+        menu: LayerMenuLabels = LayerMenuLabels(),
+    ): List<KeySpec> = buildList {
+        add(
+            KeySpec(
+                label = "f",
+                action = KeyAction.SwitchLayer(nextLayer(layer)),
+                icon = KeyIcon.Layer,
+                flyout = layerMenu(layer, menu),
+                flyoutStyle = FlyoutStyle.Menu,
+                flyoutCommitsSelf = false,
+            ),
+        )
         add(KeySpec("←", KeyAction.CursorLeft, icon = KeyIcon.ArrowLeft))
         add(KeySpec("→", KeyAction.CursorRight, icon = KeyIcon.ArrowRight))
         if (nestedSlot) {
@@ -142,9 +174,33 @@ object KeyboardLayouts {
         add(KeySpec("➤", KeyAction.Submit, accent = true, icon = KeyIcon.Send))
     }
 
-    private fun nextLayer(current: KeyboardLayer): KeyboardLayer = when (current) {
+    internal fun nextLayer(current: KeyboardLayer): KeyboardLayer = when (current) {
         KeyboardLayer.Standard -> KeyboardLayer.Advanced
         KeyboardLayer.Advanced -> KeyboardLayer.Letters
         KeyboardLayer.Letters -> KeyboardLayer.Standard
     }
+
+    internal fun previousLayer(current: KeyboardLayer): KeyboardLayer = when (current) {
+        KeyboardLayer.Standard -> KeyboardLayer.Letters
+        KeyboardLayer.Letters -> KeyboardLayer.Advanced
+        KeyboardLayer.Advanced -> KeyboardLayer.Standard
+    }
+
+    private fun layerMenu(layer: KeyboardLayer, menu: LayerMenuLabels): List<KeySpec> = listOf(
+        KeySpec(
+            menu.main,
+            KeyAction.SwitchLayer(KeyboardLayer.Standard),
+            marked = layer == KeyboardLayer.Standard,
+        ),
+        KeySpec(
+            menu.functions,
+            KeyAction.SwitchLayer(KeyboardLayer.Advanced),
+            marked = layer == KeyboardLayer.Advanced,
+        ),
+        KeySpec(
+            menu.letters,
+            KeyAction.SwitchLayer(KeyboardLayer.Letters),
+            marked = layer == KeyboardLayer.Letters,
+        ),
+    )
 }

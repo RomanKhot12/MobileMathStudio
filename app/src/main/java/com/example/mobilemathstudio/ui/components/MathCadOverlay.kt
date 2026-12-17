@@ -1,0 +1,384 @@
+package com.example.mobilemathstudio.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Grid4x4
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.mobilemathstudio.R
+import com.example.mobilemathstudio.math.worksheet.WorksheetEngine
+import com.example.mobilemathstudio.settings.DesignStyle
+import com.example.mobilemathstudio.ui.theme.LocalAccentColor
+import com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled
+import com.example.mobilemathstudio.ui.theme.LocalDesignStyle
+import com.example.mobilemathstudio.ui.theme.LocalIsDarkTheme
+import com.example.mobilemathstudio.ui.theme.PixelMotion
+import com.example.mobilemathstudio.ui.theme.WinDanger
+import com.example.mobilemathstudio.ui.theme.WinLightCardTop
+import com.example.mobilemathstudio.ui.theme.WinLightDanger
+import com.example.mobilemathstudio.ui.theme.WinLightTextPrimary
+import com.example.mobilemathstudio.ui.theme.WinTextPrimary
+
+/**
+ * Compact worksheet ribbon rendered ONLY when Experimental MathCAD mode is enabled.
+ * Keeps smartphone ergonomics tight: `:=` assignment, text notes, reference image,
+ * snap-to-grid toggle, and live sheet variable inspector.
+ */
+@Composable
+fun MathCadWorksheetRibbon(
+    snapToGrid: Boolean,
+    definitions: List<WorksheetEngine.Definition>,
+    onInsertAssign: () -> Unit,
+    onAddNote: () -> Unit,
+    onInsertImage: () -> Unit,
+    onToggleGrid: () -> Unit,
+    onJumpToCell: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val dark = LocalIsDarkTheme.current
+    val accent = LocalAccentColor.current
+    val scheme = MaterialTheme.colorScheme
+    var showVarsDialog by remember { mutableStateOf(false) }
+
+    val containerBg = when {
+        pixel -> scheme.surfaceContainerHigh
+        dark -> Color(0xD91A202C)
+        else -> Color(0xE8F4F7FC)
+    }
+    val containerBorder = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.12f)
+    val shape = RoundedCornerShape(if (pixel) 24.dp else 14.dp)
+
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(containerBg)
+            .then(if (pixel) Modifier else Modifier.border(1.dp, containerBorder, shape))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RibbonChip(
+            label = stringResource(R.string.mathcad_assign),
+            active = false,
+            pixel = pixel,
+            dark = dark,
+            accent = accent,
+            onClick = onInsertAssign,
+        )
+        RibbonChip(
+            label = stringResource(R.string.mathcad_note),
+            icon = Icons.Outlined.TextFields,
+            active = false,
+            pixel = pixel,
+            dark = dark,
+            accent = accent,
+            onClick = onAddNote,
+        )
+        RibbonChip(
+            label = "",
+            icon = Icons.Outlined.AddPhotoAlternate,
+            active = false,
+            pixel = pixel,
+            dark = dark,
+            accent = accent,
+            onClick = onInsertImage,
+        )
+        RibbonChip(
+            label = stringResource(R.string.mathcad_snap_grid),
+            icon = Icons.Outlined.Grid4x4,
+            active = snapToGrid,
+            pixel = pixel,
+            dark = dark,
+            accent = accent,
+            onClick = onToggleGrid,
+        )
+        RibbonChip(
+            label = stringResource(R.string.mathcad_vars, definitions.size),
+            active = definitions.isNotEmpty(),
+            pixel = pixel,
+            dark = dark,
+            accent = accent,
+            onClick = { showVarsDialog = true },
+        )
+    }
+
+    if (showVarsDialog) {
+        AlertDialog(
+            onDismissRequest = { showVarsDialog = false },
+            title = { Text(stringResource(R.string.mathcad_vars_title)) },
+            text = {
+                if (definitions.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.mathcad_vars_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        definitions.forEach { def ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (pixel) scheme.surfaceContainerHighest
+                                        else accent.copy(alpha = 0.12f),
+                                    )
+                                    .clickable {
+                                        showVarsDialog = false
+                                        onJumpToCell(def.cellId)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = def.exactDisplay,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVarsDialog = false }) {
+                    Text(stringResource(R.string.long_number_close))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun RibbonChip(
+    label: String,
+    icon: ImageVector? = null,
+    active: Boolean,
+    pixel: Boolean,
+    dark: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val bg = when {
+        active && pixel -> scheme.primaryContainer
+        active -> accent.copy(alpha = 0.24f)
+        pixel -> scheme.surfaceContainerLowest
+        dark -> Color.White.copy(alpha = 0.08f)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+    val fg = when {
+        active && pixel -> scheme.onPrimaryContainer
+        active -> if (dark) Color.White else accent
+        pixel -> scheme.onSurface
+        dark -> WinTextPrimary
+        else -> WinLightTextPrimary
+    }
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = if (label.isEmpty()) 8.dp else 10.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        }
+        if (label.isNotEmpty()) {
+            Text(
+                text = label,
+                color = fg,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+fun NoteCellBody(
+    text: String,
+    isHeading: Boolean,
+    color: Color,
+    accent: Color,
+) {
+    Row(
+        modifier = Modifier
+            .widthIn(min = 80.dp, max = 320.dp)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 3.dp, height = if (isHeading) 22.dp else 16.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = if (isHeading) 0.9f else 0.55f)),
+        )
+        Text(
+            text = text.ifBlank { stringResource(R.string.mathcad_note_default) },
+            color = color,
+            fontSize = if (isHeading) 19.sp else 14.sp,
+            fontWeight = if (isHeading) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+fun NoteEditDialog(
+    initialText: String,
+    initialHeading: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Boolean) -> Unit,
+) {
+    var text by remember { mutableStateOf(initialText) }
+    var heading by remember { mutableStateOf(initialHeading) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.mathcad_note_edit_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = { Text(stringResource(R.string.mathcad_note_placeholder)) },
+                    minLines = 1,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.mathcad_note_heading_toggle),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Switch(checked = heading, onCheckedChange = { heading = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(text.trim(), heading) },
+                enabled = text.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+fun NoteContextMenu(
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalIsDarkTheme.current
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
+    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
+    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
+    val shape = RoundedCornerShape(if (pixel) 24.dp else 12.dp)
+    val pop = remember { androidx.compose.animation.core.Animatable(if (pixel) 0.92f else 1f) }
+    val motionOn = LocalAnimationsEnabled.current
+    LaunchedEffect(pixel, motionOn) {
+        if (pixel) pop.animateTo(1f, PixelMotion.spatial(motionOn))
+    }
+    Row(
+        modifier = modifier
+            .then(if (pixel) Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value } else Modifier)
+            .background(bg, shape)
+            .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .pressableScale(onClick = onEdit),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Edit,
+                contentDescription = stringResource(R.string.mathcad_edit_note),
+                tint = tint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .pressableScale(onClick = onDelete),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Delete,
+                contentDescription = stringResource(R.string.mathcad_delete_note),
+                tint = danger,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}

@@ -103,4 +103,86 @@ class KeyboardLayoutTest {
         assertEquals(KeyRole.Danger, keyRole(utility.getValue(KeyAction.ClearCanvas)))
         assertEquals(KeyRole.Utility, keyRole(utility.getValue(KeyAction.Backspace)))
     }
+
+    @Test
+    fun layerKeyLongPressListsEveryLayoutAndMarksTheActiveOne() {
+        val names = LayerMenuLabels("Основная", "Функции и константы", "Буквы")
+        val key = KeyboardLayouts.utilityRow(KeyboardLayer.Advanced, menu = names).first()
+
+        assertEquals(KeyIcon.Layer, key.icon)
+        assertEquals(FlyoutStyle.Menu, key.flyoutStyle)
+        assertFalse(key.flyoutCommitsSelf)
+        assertEquals(KeyboardLayer.Letters, (key.action as KeyAction.SwitchLayer).layer)
+        assertEquals(listOf("Основная", "Функции и константы", "Буквы"), key.flyout.map { it.label })
+        assertEquals(
+            listOf(KeyboardLayer.Standard, KeyboardLayer.Advanced, KeyboardLayer.Letters),
+            key.flyout.map { (it.action as KeyAction.SwitchLayer).layer },
+        )
+        assertEquals(listOf(false, true, false), key.flyout.map { it.marked })
+    }
+
+    @Test
+    fun zeroKeyIsWideAgain() {
+        val row = KeyboardLayouts.standard().last()
+        assertEquals("0", row[0].label)
+        assertEquals(2f, row[0].weight, 0.001f)
+        assertEquals(listOf(".", ",", "()"), row.drop(1).map { it.label })
+        assertTrue(row.none { it.icon == KeyIcon.LayerPrev || it.icon == KeyIcon.LayerNext })
+    }
+
+    @Test
+    fun pageKeysCycleBesideTheChevronAndAreNotCaretArrows() {
+        val keys = KeyboardLayouts.pageKeys(KeyboardLayer.Standard)
+        val caret = KeyboardLayouts.utilityRow(KeyboardLayer.Standard).map { it.icon }
+
+        assertEquals(KeyIcon.LayerPrev, keys[0].icon)
+        assertEquals(KeyIcon.LayerNext, keys[1].icon)
+        assertEquals(KeyboardLayer.Letters, (keys[0].action as KeyAction.SwitchLayer).layer)
+        assertEquals(KeyboardLayer.Advanced, (keys[1].action as KeyAction.SwitchLayer).layer)
+        assertEquals(
+            listOf(
+                KeyboardLayer.Standard,
+                KeyboardLayer.Advanced,
+                KeyboardLayer.Letters,
+                KeyboardLayer.Standard,
+            ),
+            cycle(KeyboardLayer.Standard, forward = true),
+        )
+        assertEquals(
+            listOf(
+                KeyboardLayer.Standard,
+                KeyboardLayer.Letters,
+                KeyboardLayer.Advanced,
+                KeyboardLayer.Standard,
+            ),
+            cycle(KeyboardLayer.Standard, forward = false),
+        )
+        assertTrue(KeyIcon.ArrowLeft in caret && KeyIcon.ArrowRight in caret)
+        assertTrue(keys.none { it.icon == KeyIcon.ArrowLeft || it.icon == KeyIcon.ArrowRight })
+        assertEquals(true, com.example.mobilemathstudio.settings.AppSettings().showKeyboardPageKeys)
+    }
+
+    @Test
+    fun lettersLayoutHasTopDigitRowOneThroughZeroInEveryScript() {
+        val expectedDigits = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+        for (script in LetterScript.entries) {
+            val rows = KeyboardLayouts.letters(script)
+            assertEquals("Expected digit row + 3 letter rows for $script", 4, rows.size)
+            assertEquals(expectedDigits, rows.first().map { it.label })
+            assertTrue(rows.first().all { keyRole(it) == KeyRole.Digit })
+            assertTrue(rows.first().all { it.longPressExponent })
+        }
+    }
+
+    private fun cycle(start: KeyboardLayer, forward: Boolean): List<KeyboardLayer> {
+        val seen = mutableListOf(start)
+        var layer = start
+        repeat(3) {
+            val keys = KeyboardLayouts.pageKeys(layer)
+            val index = if (forward) 1 else 0
+            layer = (keys[index].action as KeyAction.SwitchLayer).layer
+            seen += layer
+        }
+        return seen
+    }
 }

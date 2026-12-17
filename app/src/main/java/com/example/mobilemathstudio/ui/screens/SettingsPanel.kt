@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -32,21 +33,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.mobilemathstudio.CrashGuard
 import com.example.mobilemathstudio.R
 import com.example.mobilemathstudio.performance.PerformanceMode
 import com.example.mobilemathstudio.performance.PerformanceSnapshot
 import com.example.mobilemathstudio.settings.AnswerLayout
+import com.example.mobilemathstudio.settings.APP_VERSION_NAME
 import com.example.mobilemathstudio.settings.AppLanguage
 import com.example.mobilemathstudio.settings.AppSettings
 import com.example.mobilemathstudio.settings.DecimalDisplay
+import com.example.mobilemathstudio.settings.DesignStyle
+import com.example.mobilemathstudio.settings.PixelPalette
 import com.example.mobilemathstudio.settings.ThemeMode
 import com.example.mobilemathstudio.settings.formatAnswer
+import com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled
 import com.example.mobilemathstudio.ui.theme.LocalIsDarkTheme
+import com.example.mobilemathstudio.ui.theme.PixelColors
+import com.example.mobilemathstudio.ui.theme.PixelMotion
 import com.example.mobilemathstudio.ui.theme.WinLightSurface
 import com.example.mobilemathstudio.ui.theme.WinLightSurfaceElevated
 import com.example.mobilemathstudio.ui.theme.WinLightTextMuted
@@ -77,17 +88,23 @@ fun SettingsPanel(
     rootModifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
-    val surface = if (dark) WinSurface.copy(alpha = 0.97f) else WinLightSurface.copy(alpha = 0.98f)
-    val primary = if (dark) WinTextPrimary else WinLightTextPrimary
-    val secondary = if (dark) WinTextSecondary else WinLightTextSecondary
-    val muted = if (dark) WinTextMuted else WinLightTextMuted
-    val divider = if (dark) Color.White.copy(alpha = 0.08f) else WinLightTextPrimary.copy(alpha = 0.08f)
+    val pixel = settings.designStyle == DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
+    val surface = if (pixel) scheme.surfaceContainerLow else if (dark) WinSurface.copy(alpha = 0.97f) else WinLightSurface.copy(alpha = 0.98f)
+    val primary = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val secondary = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextSecondary else WinLightTextSecondary
+    val muted = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextMuted else WinLightTextMuted
+    val divider = if (pixel) scheme.outlineVariant else if (dark) Color.White.copy(alpha = 0.08f) else WinLightTextPrimary.copy(alpha = 0.08f)
 
     Column(
         modifier = rootModifier
             .fillMaxHeight()
             .width(320.dp)
             .background(surface)
+            .then(
+                if (pixel) Modifier.clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
+                else Modifier,
+            )
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -101,14 +118,36 @@ fun SettingsPanel(
         )
 
         SectionLabel(stringResource(R.string.settings_appearance), secondary)
+        Text(stringResource(R.string.settings_design_style), style = MaterialTheme.typography.labelLarge, color = secondary)
+        ChipRow(
+            options = DesignStyle.entries.map { it to designStyleLabel(it) },
+            selected = settings.designStyle,
+            onSelect = { onSettingsChange(settings.copy(designStyle = it)) },
+            dark = dark,
+            pixel = pixel,
+        )
+        if (pixel) {
+            Text(stringResource(R.string.settings_pixel_palette), style = MaterialTheme.typography.labelLarge, color = secondary)
+            PaletteChips(
+                selected = settings.pixelPalette,
+                onSelect = { onSettingsChange(settings.copy(pixelPalette = it)) },
+            )
+            Text(
+                text = stringResource(R.string.settings_pixel_glass_off),
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
+            )
+        }
         Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.labelLarge, color = secondary)
         ChipRow(
             options = ThemeMode.entries.map { it to themeLabel(it) },
             selected = settings.themeMode,
             onSelect = { onSettingsChange(settings.copy(themeMode = it)) },
             dark = dark,
+            pixel = pixel,
         )
 
+        if (!pixel) {
         Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.labelLarge, color = secondary)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AccentPresets.forEach { color ->
@@ -126,6 +165,7 @@ fun SettingsPanel(
                 )
             }
         }
+        }
 
         HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
 
@@ -135,6 +175,16 @@ fun SettingsPanel(
             selected = settings.language,
             onSelect = { onSettingsChange(settings.copy(language = it)) },
             dark = dark,
+            pixel = pixel,
+        )
+
+        KeyboardPageKeysRow(
+            enabled = settings.showKeyboardPageKeys,
+            dark = dark,
+            pixel = pixel,
+            primary = primary,
+            muted = muted,
+            onToggle = { onSettingsChange(settings.copy(showKeyboardPageKeys = it)) },
         )
 
         SectionLabel(stringResource(R.string.settings_answer_layout), secondary)
@@ -143,6 +193,7 @@ fun SettingsPanel(
             selected = settings.answerLayout,
             onSelect = { onSettingsChange(settings.copy(answerLayout = it)) },
             dark = dark,
+            pixel = pixel,
         )
         Text(
             text = formatAnswer("x = 2\ny = 3", settings.answerLayout),
@@ -154,6 +205,7 @@ fun SettingsPanel(
         DecimalPrecisionRow(
             places = DecimalDisplay.clamp(settings.decimalPlaces),
             dark = dark,
+            pixel = pixel,
             primary = primary,
             secondary = secondary,
             onSelect = { onSettingsChange(settings.copy(decimalPlaces = it)) },
@@ -161,7 +213,24 @@ fun SettingsPanel(
 
         HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
 
-        SectionLabel(stringResource(R.string.settings_performance), secondary)
+        SectionLabel(stringResource(R.string.settings_experimental), secondary)
+        ExperimentalMathCadRow(
+            enabled = settings.experimentalMathCad,
+            dark = dark,
+            pixel = pixel,
+            primary = primary,
+            muted = muted,
+            onToggle = { onSettingsChange(settings.copy(experimentalMathCad = it)) },
+        )
+
+        HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
+
+        val showPerformanceModes = !pixel && settings.liquidGlassEnabled
+        SectionLabel(
+            stringResource(if (showPerformanceModes) R.string.settings_performance else R.string.settings_fps),
+            secondary,
+        )
+        if (!pixel) {
         LiquidGlassToggleRow(
             enabled = settings.liquidGlassEnabled,
             dark = dark,
@@ -169,12 +238,16 @@ fun SettingsPanel(
             muted = muted,
             onToggle = { onSettingsChange(settings.copy(liquidGlassEnabled = it)) },
         )
+        }
+        if (showPerformanceModes) {
         ChipRow(
             options = PerformanceMode.entries.map { it to performanceLabel(it) },
             selected = settings.performanceMode,
             onSelect = { onSettingsChange(settings.copy(performanceMode = it)) },
             dark = dark,
+            pixel = pixel,
         )
+        }
         Text(
             text = stringResource(
                 R.string.settings_performance_status,
@@ -197,6 +270,104 @@ fun SettingsPanel(
         SupportEmailRow(
             email = stringResource(R.string.settings_support_email),
             primary = primary,
+        )
+
+        HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
+        SectionLabel(stringResource(R.string.settings_about), secondary)
+        Text(
+            text = stringResource(R.string.settings_version, APP_VERSION_NAME),
+            style = MaterialTheme.typography.bodyMedium,
+            color = muted,
+        )
+    }
+}
+
+@Composable
+private fun KeyboardPageKeysRow(
+    enabled: Boolean,
+    dark: Boolean,
+    pixel: Boolean,
+    primary: Color,
+    muted: Color,
+    onToggle: (Boolean) -> Unit,
+) {
+    val bg = when {
+        pixel -> MaterialTheme.colorScheme.surfaceContainerHigh
+        dark -> Color.White.copy(alpha = 0.06f)
+        else -> WinLightSurfaceElevated
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (pixel) 18.dp else 10.dp))
+            .background(bg)
+            .clickable { onToggle(!enabled) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.settings_keyboard_page_keys),
+                style = MaterialTheme.typography.bodyMedium,
+                color = primary,
+            )
+            Text(
+                text = stringResource(R.string.settings_keyboard_page_keys_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = onToggle,
+        )
+    }
+}
+
+@Composable
+private fun ExperimentalMathCadRow(
+    enabled: Boolean,
+    dark: Boolean,
+    pixel: Boolean,
+    primary: Color,
+    muted: Color,
+    onToggle: (Boolean) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val bg = when {
+        pixel && enabled -> scheme.secondaryContainer
+        pixel -> scheme.surfaceContainerHigh
+        dark -> Color.White.copy(alpha = 0.06f)
+        else -> WinLightSurfaceElevated
+    }
+    val titleColor = if (pixel && enabled) scheme.onSecondaryContainer else primary
+    val hintColor = if (pixel && enabled) scheme.onSecondaryContainer.copy(alpha = 0.78f) else muted
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(if (pixel) 20.dp else 10.dp))
+            .background(bg)
+            .clickable { onToggle(!enabled) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.settings_mathcad_mode),
+                style = MaterialTheme.typography.bodyMedium,
+                color = titleColor,
+            )
+            Text(
+                text = stringResource(R.string.settings_mathcad_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = hintColor,
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = onToggle,
         )
     }
 }
@@ -255,7 +426,9 @@ private fun <T> ChipRow(
     selected: T,
     onSelect: (T) -> Unit,
     dark: Boolean,
+    pixel: Boolean = false,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -266,22 +439,119 @@ private fun <T> ChipRow(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 color = when {
+                    active && pixel -> scheme.onPrimary
                     active -> Color.White
+                    pixel -> scheme.onSurface
                     dark -> WinTextSecondary
                     else -> WinLightTextSecondary
                 },
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(if (pixel) 18.dp else 8.dp))
                     .background(
-                        if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
+                        if (active && pixel) scheme.primary
+                        else if (active) scheme.primary.copy(alpha = 0.88f)
+                        else if (pixel) scheme.surfaceContainerHigh
                         else if (dark) Color.White.copy(alpha = 0.06f)
                         else WinLightSurfaceElevated,
                     )
                     .clickable { onSelect(value) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
     }
+}
+
+@Composable
+private fun PaletteChips(
+    selected: PixelPalette,
+    onSelect: (PixelPalette) -> Unit,
+) {
+    val dark = LocalIsDarkTheme.current
+    val context = LocalContext.current
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        PixelPalette.entries.forEach { palette ->
+            val color = androidx.compose.runtime.remember(palette, dark) {
+                if (palette == PixelPalette.System) {
+                    runCatching {
+                        val dynamic = if (dark) {
+                            androidx.compose.material3.dynamicDarkColorScheme(context)
+                        } else {
+                            androidx.compose.material3.dynamicLightColorScheme(context)
+                        }
+                        dynamic.primary
+                    }.getOrElse {
+                        PixelColors.staticScheme(PixelPalette.TonalBlue, dark).primary
+                    }
+                } else {
+                    PixelColors.staticScheme(palette, dark).primary
+                }
+            }
+            PaletteSwatch(
+                color = color,
+                selected = palette == selected,
+                label = paletteLabel(palette),
+                onClick = { onSelect(palette) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaletteSwatch(
+    color: Color,
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+) {
+    val motion = LocalAnimationsEnabled.current
+    val corner by animateDpAsState(
+        targetValue = if (selected) 8.dp else 16.dp,
+        animationSpec = PixelMotion.spatial(motion),
+        label = "palette-morph",
+    )
+    val check by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = PixelMotion.spatial(motion),
+        label = "palette-check",
+    )
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(corner))
+            .border(if (selected) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(corner))
+            .padding(if (selected) 3.dp else 0.dp)
+            .clip(RoundedCornerShape(corner))
+            .background(color)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "✓",
+            color = MaterialTheme.colorScheme.onPrimary,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.graphicsLayer {
+                scaleX = check
+                scaleY = check
+                alpha = check
+            },
+        )
+    }
+}
+
+@Composable
+private fun designStyleLabel(style: DesignStyle): String = when (style) {
+    DesignStyle.LiquidGlass -> stringResource(R.string.design_liquid_glass)
+    DesignStyle.GooglePixel -> stringResource(R.string.design_pixel)
+}
+
+@Composable
+private fun paletteLabel(palette: PixelPalette): String = when (palette) {
+    PixelPalette.System -> stringResource(R.string.palette_system)
+    PixelPalette.TonalBlue -> stringResource(R.string.palette_tonal_blue)
+    PixelPalette.Expressive -> stringResource(R.string.palette_expressive)
+    PixelPalette.SageMint -> stringResource(R.string.palette_sage)
+    PixelPalette.WarmSand -> stringResource(R.string.palette_sand)
 }
 
 @Composable
@@ -316,6 +586,7 @@ private fun performanceLabel(mode: PerformanceMode): String = when (mode) {
 private fun DecimalPrecisionRow(
     places: Int,
     dark: Boolean,
+    pixel: Boolean,
     primary: Color,
     secondary: Color,
     onSelect: (Int) -> Unit,
@@ -323,11 +594,15 @@ private fun DecimalPrecisionRow(
     // AlertDialog (not DropdownMenu): the settings drawer clips popups, so a
     // dropdown looks like it never opened.
     var precisionMenuOpen by remember { mutableStateOf(false) }
-    val chipBg = if (dark) Color.White.copy(alpha = 0.06f) else WinLightSurfaceElevated
+    val chipBg = when {
+        pixel -> MaterialTheme.colorScheme.surfaceContainerHigh
+        dark -> Color.White.copy(alpha = 0.06f)
+        else -> WinLightSurfaceElevated
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(if (pixel) 18.dp else 8.dp))
             .background(chipBg)
             .clickable { precisionMenuOpen = true }
             .padding(horizontal = 12.dp, vertical = 10.dp),

@@ -6,9 +6,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Backspace removes a 2D template only when every slot is empty.
- * Long-press deletion ([MathEditor.deleteEnclosingTemplate]) drops it even if
- * sibling slots still hold content.
+ * Backspace removes a 2D template when every slot is empty. An empty exponent
+ * (or root index) with a filled base is the exception: that slot is dropped
+ * and the caret returns to the end of the base. Long-press deletion
+ * ([MathEditor.deleteEnclosingTemplate]) drops a template even if sibling
+ * slots still hold content.
  */
 class TemplateCleanupTest {
 
@@ -64,14 +66,125 @@ class TemplateCleanupTest {
     }
 
     @Test
-    fun backspaceInAnEmptyExponentKeepsAFilledBase() {
+    fun backspaceInAnEmptyExponentDropsItAndReturnsToTheEndOfTheBase() {
         var doc = MathEditor.insertPower(MathDocument.empty())
+        doc = MathEditor.insertText(doc, "x")
+        doc = MathEditor.confirmSlot(doc)
+        assertEquals(listOf(0, 1), doc.caret.path)
+        assertEquals("x^()", doc.toLinear())
+
+        val after = MathEditor.backspace(doc)
+        assertEquals("x", after.toLinear())
+        assertTrue(after.root.children.single() is MathNode.Text)
+        assertEquals(listOf(0), after.caret.path)
+        assertEquals(1, after.caret.offset)
+
+        val eaten = MathEditor.backspace(after)
+        assertTrue(eaten.isBlank())
+    }
+
+    @Test
+    fun backspaceInAnEmptyExponentOfALongerBaseLandsAtTheEnd() {
+        var doc = MathEditor.insertPower(MathDocument.empty())
+        doc = MathEditor.insertText(doc, "x+1")
+        doc = MathEditor.confirmSlot(doc)
+
+        val after = MathEditor.backspace(doc)
+        assertEquals("x+1", after.toLinear())
+        assertEquals(listOf(0), after.caret.path)
+        assertEquals(3, after.caret.offset)
+    }
+
+    @Test
+    fun backspaceInAnEmptyExponentMergesTheBaseWithNeighbouringText() {
+        var doc = MathEditor.insertText(MathDocument.empty(), "5+")
+        doc = MathEditor.insertPower(doc)
         doc = MathEditor.insertText(doc, "x")
         doc = MathEditor.confirmSlot(doc)
 
         val after = MathEditor.backspace(doc)
-        assertEquals("x^()", after.toLinear())
+        assertEquals("5+x", after.toLinear())
+        assertTrue(after.root.children.single() is MathNode.Text)
+        assertEquals(listOf(0), after.caret.path)
+        assertEquals(3, after.caret.offset)
+    }
+
+    @Test
+    fun backspaceInAnEmptyExponentInsideANumeratorUnwrapsOnlyThePower() {
+        var doc = MathEditor.insertFraction(MathDocument.empty())
+        doc = MathEditor.insertPower(doc)
+        doc = MathEditor.insertText(doc, "x")
+        doc = MathEditor.confirmSlot(doc)
+
+        val after = MathEditor.backspace(doc)
+        assertEquals("(x)/()", after.toLinear())
+        assertTrue(after.root.children.single() is MathNode.Fraction)
+        assertEquals(listOf(0, 0), after.caret.path)
+        assertEquals(1, after.caret.offset)
+    }
+
+    @Test
+    fun backspaceInAFilledExponentDeletesOnlyThatCharacter() {
+        var doc = MathEditor.insertPower(MathDocument.empty())
+        doc = MathEditor.insertText(doc, "x")
+        doc = MathEditor.confirmSlot(doc)
+        doc = MathEditor.insertText(doc, "2")
+
+        doc = MathEditor.backspace(doc)
+        assertEquals("x^()", doc.toLinear())
+        assertTrue(doc.root.children.single() is MathNode.Power)
+
+        doc = MathEditor.backspace(doc)
+        assertEquals("x", doc.toLinear())
+        assertEquals(1, doc.caret.offset)
+    }
+
+    @Test
+    fun backspaceInTheBaseDoesNotDropAnEmptyExponent() {
+        var doc = MathEditor.insertPower(MathDocument.empty())
+        doc = MathEditor.insertText(doc, "x")
+        assertEquals(listOf(0, 0), doc.caret.path)
+
+        val after = MathEditor.backspace(doc)
+        assertEquals("^()", after.toLinear())
         assertTrue(after.root.children.single() is MathNode.Power)
+    }
+
+    @Test
+    fun backspaceInAnEmptyRootIndexDropsTheIndexAndKeepsTheRadicand() {
+        val doc = MathDocument(
+            root = MathNode.Row(
+                listOf(MathNode.Root(index = MathNode.Hole(), radicand = MathNode.Text("x"))),
+            ),
+            caret = MathCaret(path = listOf(0, 0), offset = 0),
+        )
+
+        val after = MathEditor.backspace(doc)
+        assertEquals("√(x)", after.toLinear())
+        assertTrue(after.root.children.single() is MathNode.Root)
+        assertEquals(listOf(0, 0), after.caret.path)
+        assertEquals(1, after.caret.offset)
+    }
+
+    @Test
+    fun backspaceOnAnEmptyExponentWhoseBaseIsAFractionLandsInTheBase() {
+        val doc = MathDocument(
+            root = MathNode.Row(
+                listOf(
+                    MathNode.Power(
+                        base = MathNode.Fraction(MathNode.Text("1"), MathNode.Text("2")),
+                        exp = MathNode.Hole(),
+                    ),
+                ),
+            ),
+            caret = MathCaret(path = listOf(0, 1), offset = 0),
+        )
+
+        val after = MathEditor.backspace(doc)
+        assertEquals("(1)/(2)", after.toLinear())
+        assertTrue(after.root.children.single() is MathNode.Fraction)
+        assertEquals(listOf(0, 0), after.caret.path)
+        assertEquals(1, after.caret.offset)
     }
 
     @Test

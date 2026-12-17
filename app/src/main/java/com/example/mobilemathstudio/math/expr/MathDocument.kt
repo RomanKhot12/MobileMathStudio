@@ -171,6 +171,10 @@ object MathEditor {
                 return removeStructure(doc, templatePath)
             }
         }
+        // An empty exponent (or root index) with a filled base is not a blank
+        // template, so the check above keeps it. Backspace from inside that
+        // empty slot drops just the slot and lands at the end of the base.
+        dropBlankSuperscript(doc)?.let { return it }
         val (_, node) = resolve(doc.root, doc.caret.path) ?: return doc
         return when (node) {
             is MathNode.Text -> {
@@ -598,6 +602,157 @@ object MathEditor {
         val caret = findFirstHole(cleaned, emptyList())
             ?: MathCaret(listOf(0), 0)
         return MathDocument(root = cleaned, caret = caret)
+    }
+
+    /**
+     * Caret is inside an empty exponent or root index whose base/radicand
+     * still has content. Replaces the template with that base and puts the
+     * caret at the end of it, on the base's own line.
+     */
+    private fun dropBlankSuperscript(doc: MathDocument): MathDocument? {
+        var path = doc.caret.path
+        while (path.isNotEmpty()) {
+            val parentPath = path.dropLast(1)
+            val parent = resolve(doc.root, parentPath)?.second ?: return null
+            when (parent) {
+                is MathNode.Power -> {
+                    if (path.last() == 1 && slotBlank(parent.exp) && !slotBlank(parent.base)) {
+                        return unwrapPowerToBase(doc, parentPath, parent.base)
+                    }
+                }
+                is MathNode.Root -> {
+                    val index = parent.index
+                    if (index != null && path.last() == 0 &&
+                        slotBlank(index) && !slotBlank(parent.radicand)
+                    ) {
+                        return dropBlankRootIndex(doc, parentPath, parent)
+                    }
+                }
+                else -> Unit
+            }
+            path = parentPath
+        }
+        return null
+    }
+
+    private fun unwrapPowerToBase(
+        doc: MathDocument,
+        powerPath: List<Int>,
+        base: MathNode,
+    ): MathDocument {
+        val parentPath = powerPath.dropLast(1)
+        val index = powerPath.last()
+        val parent = resolve(doc.root, parentPath)?.second
+        if (parent is MathNode.Row && index in parent.children.indices) {
+            val kids = parent.children.toMutableList()
+            kids[index] = base
+            val compact = flattenAndMergeTexts(kids).ifEmpty { listOf(MathNode.Hole()) }
+            val replacement: MathNode = when {
+                parentPath.isEmpty() -> MathNode.Row(compact)
+                compact.size == 1 -> compact.first()
+                else -> MathNode.Row(compact)
+            }
+            val newRoot = replaceAt(doc.root, parentPath, replacement) as MathNode.Row
+            val consolidated = consolidateRoot(newRoot)
+            val caret = if (isPlainText(base)) {
+                caretAtTextOffset(
+                    parentPath = parentPath,
+                    compact = compact,
+                    absoluteOffset = textLengthOf(kids.take(index)) + textLengthOf(listOf(base)),
+                    replacement = replacement,
+                )
+            } else {
+                caretOnStructuralBase(parentPath, kids, index, replacement, base)
+            }
+            return clampCaret(consolidated, caret)
+        }
+        val newRoot = replaceAt(doc.root, powerPath, base) as MathNode.Row
+        val consolidated = consolidateRoot(newRoot)
+        val node = resolve(consolidated, powerPath)?.second
+        val caret = if (node != null) caretAtEndOfBase(node, powerPath)
+        else lastEditableCaret(consolidated) ?: MathCaret(listOf(0), 0)
+        return clampCaret(consolidated, caret)
+    }
+
+    private fun dropBlankRootIndex(
+        doc: MathDocument,
+        rootPath: List<Int>,
+        node: MathNode.Root,
+    ): MathDocument {
+        val stripped = MathNode.Root(index = null, radicand = node.radicand)
+        val newRoot = replaceAt(doc.root, rootPath, stripped) as MathNode.Row
+        val consolidated = consolidateRoot(newRoot)
+        val placed = resolve(consolidated, rootPath)?.second as? MathNode.Root
+        val caret = if (placed != null) caretAtEndOfBase(placed.radicand, rootPath + 0)
+        else lastEditableCaret(consolidated) ?: MathCaret(listOf(0), 0)
+        return clampCaret(consolidated, caret)
+    }
+
+    /** End of the main line: a power's base, not its exponent. */
+    private fun caretAtEndOfBase(node: MathNode, path: List<Int>): MathCaret = when (node) {
+        is MathNode.Text -> MathCaret(path, node.value.length)
+        is MathNode.Hole -> MathCaret(path, 0)
+        is MathNode.Row -> {
+            val last = node.children.lastOrNull()
+            if (last == null) MathCaret(path, 0)
+            else caretAtEndOfBase(last, path + node.children.lastIndex)
+        }
+        is MathNode.Power -> caretAtEndOfBase(node.base, path + 0)
+        is MathNode.Fraction -> caretAtEndOfBase(node.num, path + 0)
+        is MathNode.Root -> {
+            val radIdx = if (node.index == null) 0 else 1
+            caretAtEndOfBase(node.radicand, path + radIdx)
+        }
+        is MathNode.Parens -> caretAtEndOfBase(node.inner, path + 0)
+    }
+
+    private fun isPlainText(node: MathNode): Boolean = when (node) {
+        is MathNode.Text -> true
+        is MathNode.Row -> node.children.isNotEmpty() && node.children.all(::isPlainText)
+        else -> false
+    }
+
+    /**
+     * [absoluteOffset] counts only text runs, in reading order, so a base that
+     * merges with the neighbours lands at the end of the base — not at the
+     * end of a later run that joined the same string.
+     */
+    private fun caretAtTextOffset(
+        parentPath: List<Int>,
+        compact: List<MathNode>,
+        absoluteOffset: Int,
+        replacement: MathNode,
+    ): MathCaret {
+        var remaining = absoluteOffset.coerceAtLeast(0)
+        compact.forEachIndexed { i, node ->
+            if (node !is MathNode.Text) return@forEachIndexed
+            if (remaining <= node.value.length) {
+                val path = if (replacement is MathNode.Row) parentPath + i else parentPath
+                return MathCaret(path, remaining)
+            }
+            remaining -= node.value.length
+        }
+        val lastText = compact.indexOfLast { it is MathNode.Text }
+        if (lastText >= 0) {
+            val text = compact[lastText] as MathNode.Text
+            val path = if (replacement is MathNode.Row) parentPath + lastText else parentPath
+            return MathCaret(path, text.value.length)
+        }
+        return if (replacement is MathNode.Row) MathCaret(parentPath + 0, 0) else MathCaret(parentPath, 0)
+    }
+
+    private fun caretOnStructuralBase(
+        parentPath: List<Int>,
+        siblings: List<MathNode>,
+        index: Int,
+        replacement: MathNode,
+        base: MathNode,
+    ): MathCaret {
+        val prefixCount = flattenAndMergeTexts(siblings.take(index)).size
+        val withBase = flattenAndMergeTexts(siblings.take(index + 1)).size
+        val compactIndex = if (withBase == prefixCount && prefixCount > 0) prefixCount - 1 else prefixCount
+        val path = if (replacement is MathNode.Row) parentPath + compactIndex else parentPath
+        return caretAtEndOfBase(base, path)
     }
 
     private fun slotBlank(node: MathNode): Boolean = linearize(node).isBlank()

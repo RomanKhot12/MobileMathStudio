@@ -42,7 +42,10 @@ import com.example.mobilemathstudio.R
 import com.example.mobilemathstudio.math.expr.MathDocument
 import com.example.mobilemathstudio.math.graph.GraphViewport
 import com.example.mobilemathstudio.ui.math.StructuredMathView
+import com.example.mobilemathstudio.settings.DesignStyle
+import com.example.mobilemathstudio.ui.theme.LocalDesignStyle
 import com.example.mobilemathstudio.ui.theme.LocalIsDarkTheme
+import com.example.mobilemathstudio.ui.theme.pixelGraphChrome
 import com.example.mobilemathstudio.ui.theme.WinLightGraphAccent
 import com.example.mobilemathstudio.ui.theme.WinLightTextMuted
 import com.example.mobilemathstudio.ui.theme.WinLightTextPrimary
@@ -67,17 +70,21 @@ fun GraphBoard(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
-    val primary = if (dark) WinTextPrimary else WinLightTextPrimary
-    val muted = if (dark) WinTextMuted else WinLightTextMuted
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
+    val primary = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val muted = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextMuted else WinLightTextMuted
     var pendingDelete by remember { mutableStateOf<GraphTrace?>(null) }
     LaunchedEffect(traces.size) {
         if (traces.isEmpty()) onChipRowBounds(null)
     }
     // Keep one string per linked cell/system so FunctionGraph scopes inequality clipping
     // strictly inside each system `{ ... }`, while `seriesColors` maps every flattened line's `sourceIndex`.
-    val groupedExpressions = traces.map { it.label }.filter { it.isNotBlank() }
-    val seriesColors = traces.flatMap { trace ->
-        trace.label.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.map { trace.color }
+    val groupedExpressions = remember(traces) { traces.map { it.label }.filter { it.isNotBlank() } }
+    val seriesColors = remember(traces) {
+        traces.flatMap { trace ->
+            trace.label.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.map { trace.color }
+        }
     }
 
     Column(
@@ -92,12 +99,19 @@ fun GraphBoard(
             color = primary,
         )
         val plotBorder = if (dark) GraphLinkYellow.copy(alpha = 0.55f) else WinLightGraphAccent.copy(alpha = 0.45f)
+        val plotShape = if (pixel) RoundedCornerShape(26.dp) else RoundedCornerShape(10.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(260.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .border(1.dp, plotBorder, RoundedCornerShape(10.dp))
+                .clip(plotShape)
+                .then(
+                    if (pixel) {
+                        Modifier.background(if (dark) scheme.surfaceContainer else scheme.surfaceContainerLow)
+                    } else {
+                        Modifier.border(1.dp, plotBorder, plotShape)
+                    },
+                )
                 .onGloballyPositioned(onPlotBounds),
         ) {
             GraphPlotCanvas(
@@ -105,6 +119,7 @@ fun GraphBoard(
                 colors = seriesColors,
                 viewport = viewport,
                 dark = dark,
+                pixelChrome = if (pixel) pixelGraphChrome(scheme, dark) else null,
             )
         }
         if (traces.isEmpty()) {
@@ -127,6 +142,7 @@ fun GraphBoard(
                         trace = trace,
                         dark = dark,
                         primary = primary,
+                        pixel = pixel,
                         onLongPress = { pendingDelete = trace },
                     )
                 }
@@ -164,17 +180,30 @@ private fun FunctionChip(
     trace: GraphTrace,
     dark: Boolean,
     primary: Color,
+    pixel: Boolean,
     onLongPress: () -> Unit,
 ) {
-    val chipBg = trace.color.copy(alpha = if (dark) 0.16f else 0.11f)
+    val view = androidx.compose.ui.platform.LocalView.current
+    val chipBg = if (pixel) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        trace.color.copy(alpha = if (dark) 0.16f else 0.11f)
+    }
+    val chipShape = if (pixel) RoundedCornerShape(20.dp) else RoundedCornerShape(8.dp)
     val chipBorder = trace.color.copy(alpha = if (dark) 0.22f else 0.28f)
     Row(
         modifier = Modifier
             .widthIn(min = 72.dp, max = 284.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(chipShape)
             .background(chipBg)
-            .border(1.dp, chipBorder, RoundedCornerShape(8.dp))
-            .combinedClickable(onClick = {}, onLongClick = onLongPress)
+            .then(if (pixel) Modifier else Modifier.border(1.dp, chipBorder, chipShape))
+            .combinedClickable(
+                onClick = {},
+                onLongClick = {
+                    if (pixel) view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    onLongPress()
+                },
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -3,7 +3,9 @@ package com.example.mobilemathstudio.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -72,6 +75,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.mobilemathstudio.CrashGuard
 import com.example.mobilemathstudio.R
 import com.example.mobilemathstudio.settings.AnswerLayout
@@ -80,18 +85,32 @@ import com.example.mobilemathstudio.ui.canvas.CellKind
 import com.example.mobilemathstudio.ui.canvas.InputCell
 import com.example.mobilemathstudio.ui.canvas.SlotRef
 import com.example.mobilemathstudio.ui.canvas.TypeCanvasState
+import com.example.mobilemathstudio.ui.components.CanvasImageContent
 import com.example.mobilemathstudio.ui.components.FormulaContextMenu
+import com.example.mobilemathstudio.ui.components.ImageContextMenu
 import com.example.mobilemathstudio.ui.components.LatexImportDialog
 import com.example.mobilemathstudio.ui.components.LongNumberDialog
+import com.example.mobilemathstudio.ui.components.NoteCellBody
+import com.example.mobilemathstudio.ui.components.NoteContextMenu
+import com.example.mobilemathstudio.ui.components.NoteEditDialog
 import com.example.mobilemathstudio.ui.components.SelectionActionBar
 import com.example.mobilemathstudio.ui.components.SystemContextMenu
 import com.example.mobilemathstudio.ui.glass.CardLiquidGlassBackdrop
 import com.example.mobilemathstudio.ui.graph.GraphBoard
+import com.example.mobilemathstudio.ui.graph.GraphContextMenu
+import com.example.mobilemathstudio.ui.graph.GraphFullscreenOverlay
 import com.example.mobilemathstudio.ui.graph.GraphLinkYellow
+import com.example.mobilemathstudio.settings.DesignStyle
 import com.example.mobilemathstudio.ui.graph.GraphSeriesPalette
+import com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled
+import com.example.mobilemathstudio.ui.theme.LocalDesignStyle
+import com.example.mobilemathstudio.ui.theme.PixelColors
+import com.example.mobilemathstudio.ui.theme.PixelMotion
+import com.example.mobilemathstudio.ui.theme.pixelGraphPalette
 import com.example.mobilemathstudio.ui.graph.GraphTrace
 import com.example.mobilemathstudio.math.graph.GraphViewport
 import com.example.mobilemathstudio.ui.math.AnswerView
+import com.example.mobilemathstudio.ui.math.MathBrace
 import com.example.mobilemathstudio.ui.math.StructuredMathView
 import com.example.mobilemathstudio.ui.math.snapTintOf
 import com.example.mobilemathstudio.ui.theme.GraphSeriesPaletteLight
@@ -139,6 +158,9 @@ fun TypeModeWorkspace(
     val graphPlotBounds = remember { mutableStateMapOf<String, Rect>() }
     val graphChipBounds = remember { mutableStateMapOf<String, Rect>() }
     var pendingDeleteGraphId by remember { mutableStateOf<String?>(null) }
+    var graphMenuId by remember { mutableStateOf<String?>(null) }
+    var fullscreenGraphId by remember { mutableStateOf<String?>(null) }
+    var editingNoteId by remember { mutableStateOf<String?>(null) }
     var startHandleRect by remember { mutableStateOf(Rect.Zero) }
     var endHandleRect by remember { mutableStateOf(Rect.Zero) }
     val canvasBg = if (dark) WinCanvas else WinLightCanvas
@@ -164,6 +186,12 @@ fun TypeModeWorkspace(
         graphPlotBounds.keys.retainAll(live)
         graphChipBounds.keys.retainAll(live)
         if (pendingDeleteGraphId !in live) pendingDeleteGraphId = null
+        if (graphMenuId !in live) graphMenuId = null
+        if (fullscreenGraphId !in live) fullscreenGraphId = null
+    }
+
+    BackHandler(enabled = fullscreenGraphId != null || graphMenuId != null) {
+        if (fullscreenGraphId != null) fullscreenGraphId = null else graphMenuId = null
     }
 
     val accentSnap = snapTintOf(accent)
@@ -245,9 +273,12 @@ fun TypeModeWorkspace(
         ?.key
 
     val menuCell = state.cells.firstOrNull { it.id == state.menuCellId && it.kind == CellKind.Formula }
+    val imageMenuCell = state.cells.firstOrNull { it.id == state.menuCellId && it.kind == CellKind.Image }
+    val noteMenuCell = state.cells.firstOrNull { it.id == state.menuCellId && it.kind == CellKind.Note }
     val systemMenuCell = state.cells.firstOrNull { it.systemMenuOpen && it.kind == CellKind.System }
     val selectionCell = state.cells.firstOrNull { it.id == state.selectionCellId }
-    val anchorCell = selectionCell ?: menuCell ?: systemMenuCell
+    val graphMenuCell = state.cells.firstOrNull { it.id == graphMenuId && it.kind == CellKind.Graph }
+    val anchorCell = selectionCell ?: menuCell ?: imageMenuCell ?: noteMenuCell ?: systemMenuCell ?: graphMenuCell
 
     LaunchedEffect(state.selection) {
         if (state.selection == null) {
@@ -278,6 +309,7 @@ fun TypeModeWorkspace(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (fullscreenGraphId != null) return@awaitEachGesture
                     val bottomLimit = size.height - currentBottomInset.dp.toPx()
                     if (down.position.y > bottomLimit) return@awaitEachGesture
                     if (menuRect.contains(down.position)) return@awaitEachGesture
@@ -372,7 +404,7 @@ fun TypeModeWorkspace(
                         }
                         state.moveCellBy(hitCell.id, delta / state.zoom)
                         if (hitCell.kind == CellKind.Formula) refreshSnap(hitCell.id)
-                        if (hitCell.kind != CellKind.Graph) refreshGraphDrop(hitCell.id, finger)
+                        if (hitCell.usesMathKeyboard) refreshGraphDrop(hitCell.id, finger)
                     }
 
                     fun abortIdleActions() {
@@ -380,6 +412,7 @@ fun TypeModeWorkspace(
                         state.dismissMenu()
                         state.dismissAllSystemMenus()
                         pendingDeleteGraphId = null
+                        graphMenuId = null
                     }
 
                     if (hitCell != null && hitCell.kind == CellKind.Graph) {
@@ -388,7 +421,12 @@ fun TypeModeWorkspace(
                             if (!dragged) {
                                 longPressed = true
                                 val onChips = graphChipBounds[hitCell.id]?.contains(down.position) == true
-                                if (!onChips) pendingDeleteGraphId = hitCell.id
+                                if (!onChips) {
+                                    state.dismissMenu()
+                                    state.dismissAllSystemMenus()
+                                    pendingDeleteGraphId = null
+                                    graphMenuId = hitCell.id
+                                }
                             }
                         }
                     } else if (hitCell != null) {
@@ -506,15 +544,19 @@ fun TypeModeWorkspace(
                     state.endDrag()
 
                     if (!dragged && !longPressed) {
+                        graphMenuId = null
                         val pick = state.graphPickId
                         if (pick != null) {
-                            if (hitCell != null && hitCell.kind != CellKind.Graph) {
+                            if (hitCell != null && hitCell.usesMathKeyboard) {
                                 state.addGraphSource(pick, hitCell.id)
                             } else {
                                 state.cancelGraphPick()
                             }
                         } else if (hitCell != null) {
                             state.focus(hitCell.id)
+                            if (hitCell.kind == CellKind.Note && state.focusedId == hitCell.id) {
+                                editingNoteId = hitCell.id
+                            }
                         } else {
                             state.createCellAtScreen(down.position)
                         }
@@ -527,6 +569,7 @@ fun TypeModeWorkspace(
             dark = dark,
             pan = state.pan,
             zoom = state.zoom,
+            snapGrid = state.mathCadMode && state.snapToGrid,
         )
 
         if (state.cells.isEmpty()) {
@@ -676,6 +719,26 @@ fun TypeModeWorkspace(
                         onCopySlot = copySlot,
                         onPasteSlot = pasteSlot,
                     )
+                } else if (imageMenuCell != null) {
+                    ImageContextMenu(
+                        onResetSize = {
+                            state.resetImageSize(imageMenuCell.id)
+                            state.dismissMenu()
+                        },
+                        onDelete = {
+                            state.deleteCell(imageMenuCell.id)
+                        },
+                    )
+                } else if (noteMenuCell != null) {
+                    NoteContextMenu(
+                        onEdit = {
+                            editingNoteId = noteMenuCell.id
+                            state.dismissMenu()
+                        },
+                        onDelete = {
+                            state.deleteCell(noteMenuCell.id)
+                        },
+                    )
                 } else if (systemMenuCell != null) {
                     SystemContextMenu(
                         onDelete = { state.deleteCell(systemMenuCell.id) },
@@ -699,8 +762,37 @@ fun TypeModeWorkspace(
                         onCopySlot = copySlot,
                         onPasteSlot = pasteSlot,
                     )
+                } else if (graphMenuCell != null) {
+                    GraphContextMenu(
+                        onFullscreen = {
+                            fullscreenGraphId = graphMenuCell.id
+                            graphMenuId = null
+                            state.clearFocus()
+                        },
+                        onDelete = {
+                            pendingDeleteGraphId = graphMenuCell.id
+                            graphMenuId = null
+                        },
+                    )
                 }
             }
+        }
+    }
+
+    editingNoteId?.let { noteId ->
+        val cell = state.cells.firstOrNull { it.id == noteId && it.kind == CellKind.Note }
+        if (cell != null) {
+            NoteEditDialog(
+                initialText = cell.note?.text.orEmpty(),
+                initialHeading = cell.note?.isHeading ?: false,
+                onDismiss = { editingNoteId = null },
+                onConfirm = { newText, isHeading ->
+                    state.updateNote(noteId, newText, isHeading)
+                    editingNoteId = null
+                },
+            )
+        } else {
+            editingNoteId = null
         }
     }
 
@@ -744,6 +836,41 @@ fun TypeModeWorkspace(
             },
         )
     }
+
+    val fullscreenCell = state.cells.firstOrNull { it.id == fullscreenGraphId && it.kind == CellKind.Graph }
+    if (fullscreenCell != null) {
+        val tracePalette = canvasTracePalette(dark)
+        Dialog(
+            onDismissRequest = { fullscreenGraphId = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnBackPress = true,
+                dismissOnClickOutside = false,
+            ),
+        ) {
+        GraphFullscreenOverlay(
+            traces = state.tracesForGraph(fullscreenCell).mapIndexed { index, (id, label) ->
+                val src = state.cells.firstOrNull { it.id == id }
+                GraphTrace(
+                    cellId = id,
+                    label = label,
+                    color = tracePalette[index % tracePalette.size],
+                    documents = when (src?.kind) {
+                        CellKind.Formula -> listOf(src.document)
+                        CellKind.System -> src.equations
+                        else -> emptyList()
+                    },
+                )
+            },
+            viewport = fullscreenCell.graph?.viewport ?: GraphViewport(),
+            onPan = { dx, dy -> state.panGraph(fullscreenCell.id, dx, dy) },
+            onZoom = { factor, x, y -> state.zoomGraph(fullscreenCell.id, factor, x, y) },
+            onFit = { width, height -> state.fitGraphIsometric(fullscreenCell.id, width, height) },
+            onClose = { fullscreenGraphId = null },
+        )
+        }
+    }
 }
 
 /** Keeps a popup fully on screen: flip below the anchor, then clamp to the edges. */
@@ -776,6 +903,42 @@ private fun clampedMenuOffset(
         CrashGuard.finite(y)
     }
     return IntOffset(CrashGuard.roundPx(x), CrashGuard.roundPx(clampedY))
+}
+
+@Composable
+private fun canvasTracePalette(dark: Boolean): List<Color> {
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    return if (pixel) {
+        pixelGraphPalette(MaterialTheme.colorScheme)
+    } else if (dark) {
+        GraphSeriesPalette
+    } else {
+        GraphSeriesPaletteLight
+    }
+}
+
+@Composable
+private fun PixelCellSurface(
+    emphasized: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val inset = PixelColors.insetFill(scheme.primary, LocalIsDarkTheme.current)
+    val corner by animateDpAsState(
+        targetValue = if (emphasized) 18.dp else 28.dp,
+        animationSpec = PixelMotion.spatial(LocalAnimationsEnabled.current),
+        label = "pixel-cell-corner",
+    )
+    val fill = if (emphasized) lerp(inset, scheme.secondaryContainer, 0.28f) else inset
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(corner))
+            .background(fill)
+            .then(
+                if (emphasized) Modifier.border(2.dp, scheme.primary, RoundedCornerShape(corner))
+                else Modifier,
+            ),
+    )
 }
 
 @Composable
@@ -822,6 +985,21 @@ private fun CanvasCellCard(
         graphHot || linked || pickingCandidate -> graphLinkColor
         else -> accent
     }
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val cellPop = remember(cell.id) { androidx.compose.animation.core.Animatable(if (pixel) 0.88f else 1f) }
+    LaunchedEffect(cell.id, pixel) {
+        if (pixel) {
+            cellPop.animateTo(
+                1f,
+                androidx.compose.animation.core.spring(
+                    dampingRatio = 0.78f,
+                    stiffness = PixelMotion.spatialStiffness,
+                ),
+            )
+        } else {
+            cellPop.snapTo(1f)
+        }
+    }
     val glassTintAlpha = when {
         armed -> 0.22f
         graphHot -> 0.18f
@@ -834,8 +1012,10 @@ private fun CanvasCellCard(
         modifier = Modifier
             .graphicsLayer {
                 val scale = CrashGuard.finite(cell.scale, 1f)
-                scaleX = scale
-                scaleY = scale
+                val pop = if (pixel) cellPop.value else 1f
+                scaleX = scale * pop
+                scaleY = scale * pop
+                alpha = if (pixel) ((cellPop.value - 0.88f) / 0.12f).coerceIn(0f, 1f) else 1f
                 transformOrigin = TransformOrigin(0f, 0f)
             }
             .wrapContentWidth(align = Alignment.Start, unbounded = true)
@@ -857,16 +1037,23 @@ private fun CanvasCellCard(
                 }
             },
     ) {
-        CardLiquidGlassBackdrop(
-            dark = dark,
-            accent = accent,
-            tintColor = glassTintColor,
-            tintAlpha = glassTintAlpha,
-            borderColor = borderColor,
-            borderWidth = borderWidth,
-            cornerRadius = 14.dp,
-            modifier = Modifier.matchParentSize(),
-        )
+        if (pixel) {
+            PixelCellSurface(
+                emphasized = focused || menuOpen || cell.selected || cell.systemMenuOpen || armed || graphHot || linked,
+                modifier = Modifier.matchParentSize(),
+            )
+        } else {
+            CardLiquidGlassBackdrop(
+                dark = dark,
+                accent = accent,
+                tintColor = glassTintColor,
+                tintAlpha = glassTintAlpha,
+                borderColor = borderColor,
+                borderWidth = borderWidth,
+                cornerRadius = 14.dp,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
 
         Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             val drop = state.dropTarget
@@ -903,7 +1090,7 @@ private fun CanvasCellCard(
                     onHandleBounds = reportHandle,
                 )
                 CellKind.Graph -> {
-                    val tracePalette = if (dark) GraphSeriesPalette else GraphSeriesPaletteLight
+                    val tracePalette = canvasTracePalette(dark)
                     GraphBoard(
                         traces = state.tracesForGraph(cell).mapIndexed { index, (id, label) ->
                             val src = state.cells.firstOrNull { it.id == id }
@@ -922,6 +1109,25 @@ private fun CanvasCellCard(
                         onPlotBounds = reportGraphPlot,
                         onChipRowBounds = reportGraphChips,
                         onRemoveTrace = { sourceId -> state.removeGraphSource(cell.id, sourceId) },
+                    )
+                }
+                CellKind.Image -> {
+                    val img = cell.image
+                    CanvasImageContent(
+                        uri = img?.uri.orEmpty(),
+                        widthDp = img?.widthDp ?: 240f,
+                        aspectRatio = img?.aspectRatio ?: 1.333f,
+                        showResizeHandle = focused || dragging || menuOpen,
+                        onResizeDeltaDp = { deltaDp -> state.resizeImageBy(cell.id, deltaDp) },
+                        zoom = state.zoom * cell.scale,
+                    )
+                }
+                CellKind.Note -> {
+                    NoteCellBody(
+                        text = cell.note?.text.orEmpty(),
+                        isHeading = cell.note?.isHeading ?: false,
+                        color = secondary,
+                        accent = accent,
                     )
                 }
             }
@@ -1021,28 +1227,28 @@ private fun SystemCellBody(
     onInspect: (String) -> Unit,
     onHandleBounds: (Boolean, LayoutCoordinates) -> Unit,
 ) {
-    // IntrinsicSize.Min lets the brace track the real content height instead of
-    // a fixed 36dp per row, so a fresh system starts compact.
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true),
+    ) {
+    // The brace tracks only the equations. The answer sits underneath.
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .wrapContentWidth(align = Alignment.Start, unbounded = true)
             .height(IntrinsicSize.Min),
     ) {
-        // Curly brace hit target
         Box(
             modifier = Modifier
-                .width(20.dp)
+                .width(28.dp)
                 .fillMaxHeight()
                 .clickable { state.showSystemMenu(cell.id) },
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = "{",
+            MathBrace(
                 color = accent,
-                fontSize = (28 + cell.equations.size * 4).coerceAtMost(48).sp,
-                fontWeight = FontWeight.Light,
-                fontFamily = FontFamily.Serif,
+                lines = cell.equations.size,
             )
         }
         Column(modifier = Modifier.padding(start = 4.dp)) {
@@ -1055,6 +1261,10 @@ private fun SystemCellBody(
                         .padding(vertical = 1.dp)
                         .then(
                             when {
+                                pixel && (rowArmed || eqFocused) -> Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (rowArmed) scheme.primaryContainer else scheme.surfaceContainerHigh)
+                                    .border(2.dp, scheme.primary, RoundedCornerShape(18.dp))
                                 rowArmed -> Modifier.border(1.5.dp, snapTint, RoundedCornerShape(4.dp))
                                 eqFocused -> Modifier.border(
                                     1.dp,
@@ -1091,20 +1301,21 @@ private fun SystemCellBody(
                     )
                 }
             }
-            if (cell.id in state.solvingIds) SolvingHint(accent)
-            cell.resultText?.let { result ->
-                ResultRow(cell = cell, result = result, accent = accent, onInspect = onInspect) {
-                    state.toggleExactDecimal(cell.id)
-                }
+        }
+    }
+        if (cell.id in state.solvingIds) SolvingHint(accent)
+        cell.resultText?.let { result ->
+            ResultRow(cell = cell, result = result, accent = accent, onInspect = onInspect) {
+                state.toggleExactDecimal(cell.id)
             }
-            cell.errorMessage?.let { msg ->
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = danger,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-            }
+        }
+        cell.errorMessage?.let { msg ->
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.labelMedium,
+                color = danger,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }
@@ -1139,11 +1350,20 @@ private fun ResultRow(
 ) {
     val layout = LocalAnswerLayout.current
     val places = LocalDecimalPlaces.current
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
     val mixed = layout == AnswerLayout.Column && !cell.showDecimal
     val display = if (cell.showDecimal) DecimalDisplay.applyPlaces(result, places) else result
     val toggleDescription = stringResource(
         if (cell.showDecimal) R.string.cd_show_exact else R.string.cd_show_decimal,
     )
+    val dark = LocalIsDarkTheme.current
+    val plate = if (pixel) {
+        lerp(scheme.tertiaryContainer, Color.Black, if (dark) 0.30f else 0.12f)
+    } else {
+        accent.copy(alpha = if (dark) 0.30f else 0.16f)
+    }
+    val ink = if (pixel) scheme.onTertiaryContainer else accent
     // No weight(1f) here: inside the unbounded canvas a weighted child is
     // measured with maxWidth 0 and the answer overflows under the toggle.
     Row(
@@ -1158,11 +1378,15 @@ private fun ResultRow(
             result = display,
             layout = layout,
             mixed = mixed,
-            color = accent,
+            color = ink,
             fontSize = 18.sp,
             exact = cell.resultExact,
             onInspect = onInspect,
             modifier = Modifier
+                .clip(RoundedCornerShape(if (pixel) 20.dp else 12.dp))
+                .background(plate)
+                .then(if (cell.canToggleExactDecimal) Modifier.clickable(onClick = onToggle) else Modifier)
+                .padding(horizontal = 10.dp, vertical = 4.dp)
                 .wrapContentWidth(align = Alignment.Start, unbounded = true)
                 .wrapContentHeight(),
         )
@@ -1171,9 +1395,12 @@ private fun ResultRow(
                 modifier = Modifier
                     .height(32.dp)
                     .widthIn(min = 40.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(accent.copy(alpha = 0.12f))
-                    .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(if (pixel) 20.dp else 16.dp))
+                    .background(if (pixel) scheme.secondaryContainer else accent.copy(alpha = 0.12f))
+                    .then(
+                        if (pixel) Modifier
+                        else Modifier.border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+                    )
                     .clickable(onClick = onToggle)
                     .semantics { contentDescription = toggleDescription }
                     .padding(horizontal = 10.dp),
@@ -1181,9 +1408,14 @@ private fun ResultRow(
             ) {
                 Text(
                     text = if (cell.showDecimal) "=" else "≈",
-                    color = accent,
+                    color = if (pixel) scheme.onSecondaryContainer else accent,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Medium,
+                    style = if (pixel) {
+                        MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
                 )
             }
         }
@@ -1197,19 +1429,24 @@ private fun SubtleGridBackground(
     dark: Boolean = true,
     pan: Offset = Offset.Zero,
     zoom: Float = 1f,
+    snapGrid: Boolean = false,
 ) {
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(2f, 10f), 0f) }
+    val gridColor = remember(dark, alpha, snapGrid) {
+        val base = if (dark) Color.White else WinLightGridLine
+        base.copy(alpha = if (snapGrid) (alpha * 1.45f).coerceAtMost(0.28f) else alpha)
+    }
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val step = (28.dp.toPx() * zoom).coerceAtLeast(8f)
-        val color = (if (dark) Color.White else WinLightGridLine).copy(alpha = alpha)
-        val effect = PathEffect.dashPathEffect(floatArrayOf(2f, 10f), 0f)
+        val baseStep = if (snapGrid) 24f else 28.dp.toPx()
+        val step = (baseStep * zoom).coerceAtLeast(8f)
         var x = pan.x.mod(step) - step
         while (x < size.width) {
-            drawLine(color, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f, pathEffect = effect)
+            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f, pathEffect = dashEffect)
             x += step
         }
         var y = pan.y.mod(step) - step
         while (y < size.height) {
-            drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = effect)
+            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = dashEffect)
             y += step
         }
     }

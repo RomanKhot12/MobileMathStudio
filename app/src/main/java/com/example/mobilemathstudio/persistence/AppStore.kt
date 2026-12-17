@@ -12,12 +12,17 @@ import com.example.mobilemathstudio.settings.AnswerLayout
 import com.example.mobilemathstudio.settings.AppLanguage
 import com.example.mobilemathstudio.settings.AppSettings
 import com.example.mobilemathstudio.settings.DecimalDisplay
+import com.example.mobilemathstudio.settings.DesignStyle
+import com.example.mobilemathstudio.settings.PixelPalette
 import com.example.mobilemathstudio.settings.HistoryMode
+import com.example.mobilemathstudio.settings.NumberDomain
 import com.example.mobilemathstudio.settings.HistoryRetention
 import com.example.mobilemathstudio.settings.ThemeMode
 import com.example.mobilemathstudio.ui.canvas.CellKind
 import com.example.mobilemathstudio.ui.canvas.GraphState
+import com.example.mobilemathstudio.ui.canvas.ImageState
 import com.example.mobilemathstudio.ui.canvas.InputCell
+import com.example.mobilemathstudio.ui.canvas.NoteState
 import com.example.mobilemathstudio.math.graph.GraphViewport
 import com.example.mobilemathstudio.ui.screens.CanvasItem
 import com.example.mobilemathstudio.ui.theme.WindowsAccentBlue
@@ -160,6 +165,11 @@ class AppStore(context: Context) {
             .put("answerLayout", s.answerLayout.name)
             .put("decimalPlaces", s.decimalPlaces)
             .put("liquidGlassEnabled", s.liquidGlassEnabled)
+            .put("designStyle", s.designStyle.name)
+            .put("pixelPalette", s.pixelPalette.name)
+            .put("numberDomain", s.numberDomain.name)
+            .put("showKeyboardPageKeys", s.showKeyboardPageKeys)
+            .put("experimentalMathCad", s.experimentalMathCad)
 
         fun settingsFromJson(o: JSONObject): AppSettings {
             val accentHex = o.optString("accent", WindowsAccentBlue.value.toString(16))
@@ -188,6 +198,17 @@ class AppStore(context: Context) {
                     o.optInt("decimalPlaces", DecimalDisplay.DEFAULT_PLACES),
                 ),
                 liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
+                designStyle = runCatching {
+                    DesignStyle.valueOf(o.optString("designStyle", DesignStyle.LiquidGlass.name))
+                }.getOrDefault(DesignStyle.LiquidGlass),
+                pixelPalette = runCatching {
+                    PixelPalette.valueOf(o.optString("pixelPalette", PixelPalette.System.name))
+                }.getOrDefault(PixelPalette.System),
+                numberDomain = runCatching {
+                    NumberDomain.valueOf(o.optString("numberDomain", NumberDomain.Real.name))
+                }.getOrDefault(NumberDomain.Real),
+                showKeyboardPageKeys = o.optBoolean("showKeyboardPageKeys", true),
+                experimentalMathCad = o.optBoolean("experimentalMathCad", false),
             )
         }
 
@@ -256,6 +277,11 @@ class AppStore(context: Context) {
             .put("gx1", cell.graph?.viewport?.xMax ?: 10.0)
             .put("gy0", cell.graph?.viewport?.yMin ?: -10.0)
             .put("gy1", cell.graph?.viewport?.yMax ?: 10.0)
+            .put("imageUri", cell.image?.uri)
+            .put("imageWidthDp", cell.image?.widthDp?.toDouble() ?: 240.0)
+            .put("imageAspectRatio", cell.image?.aspectRatio?.toDouble() ?: 1.333)
+            .put("noteText", cell.note?.text)
+            .put("noteHeading", cell.note?.isHeading ?: false)
 
         fun cellFromJson(o: JSONObject): InputCell {
             val eqs = mutableListOf<MathDocument>()
@@ -283,6 +309,22 @@ class AppStore(context: Context) {
                         yMax = o.optDouble("gy1", 10.0),
                     ).sanitized(),
                 ).takeIf { o.optString("kind") == CellKind.Graph.name },
+                image = if (o.optString("kind") == CellKind.Image.name) {
+                    val uri = o.optString("imageUri", "")
+                    if (uri.isNotEmpty()) {
+                        ImageState(
+                            uri = uri,
+                            widthDp = o.optDouble("imageWidthDp", 240.0).toFloat().coerceIn(96f, 560f),
+                            aspectRatio = o.optDouble("imageAspectRatio", 1.333).toFloat().coerceIn(0.25f, 4f),
+                        )
+                    } else null
+                } else null,
+                note = if (o.optString("kind") == CellKind.Note.name) {
+                    NoteState(
+                        text = o.optString("noteText", ""),
+                        isHeading = o.optBoolean("noteHeading", false),
+                    )
+                } else null,
                 scale = o.optDouble("scale", 1.0).toFloat(),
                 resultExact = if (!o.has("resultExact") || o.isNull("resultExact")) null
                 else o.optString("resultExact").ifBlank { null },

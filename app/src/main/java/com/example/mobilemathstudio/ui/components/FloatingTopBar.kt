@@ -1,30 +1,43 @@
 package com.example.mobilemathstudio.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
@@ -51,9 +64,25 @@ fun FloatingTopBar(
     onOpenSettings: () -> Unit,
     onOpenCanvasManager: () -> Unit,
     onImportLatex: () -> Unit,
+    onInsertImage: () -> Unit = {},
     onExport: () -> Unit,
+    settingsOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+    ) {
+        PixelFloatingTopBar(
+            settingsOpen = settingsOpen,
+            onOpenSettings = onOpenSettings,
+            onOpenCanvasManager = onOpenCanvasManager,
+            onImportLatex = onImportLatex,
+            onInsertImage = onInsertImage,
+            onExport = onExport,
+            modifier = modifier,
+        )
+        return
+    }
     val dark = LocalIsDarkTheme.current
     val glassEnabled = LocalLiquidGlassEnabled.current
     val glassParams = remember { LiquidGlassPresets.floatingTopBar(dark = true) }
@@ -95,6 +124,7 @@ fun FloatingTopBar(
                     iconTint = iconTint,
                     onOpenSettings = onOpenSettings,
                     onImportLatex = onImportLatex,
+                    onInsertImage = onInsertImage,
                     onExport = onExport,
                     onOpenCanvasManager = onOpenCanvasManager,
                 )
@@ -143,6 +173,7 @@ fun FloatingTopBar(
                     iconTint = iconTint,
                     onOpenSettings = onOpenSettings,
                     onImportLatex = onImportLatex,
+                    onInsertImage = onInsertImage,
                     onExport = onExport,
                     onOpenCanvasManager = onOpenCanvasManager,
                 )
@@ -156,6 +187,7 @@ private fun TopBarIconsRow(
     iconTint: Color,
     onOpenSettings: () -> Unit,
     onImportLatex: () -> Unit,
+    onInsertImage: () -> Unit,
     onExport: () -> Unit,
     onOpenCanvasManager: () -> Unit,
 ) {
@@ -183,6 +215,14 @@ private fun TopBarIconsRow(
         }
         TopBarSlot {
             GlassIconButton(
+                icon = Icons.Outlined.AddPhotoAlternate,
+                contentDescription = stringResource(R.string.cd_insert_image),
+                tint = iconTint,
+                onClick = onInsertImage,
+            )
+        }
+        TopBarSlot {
+            GlassIconButton(
                 icon = Icons.Outlined.IosShare,
                 contentDescription = stringResource(R.string.cd_export),
                 tint = iconTint,
@@ -197,6 +237,145 @@ private fun TopBarIconsRow(
                 onClick = onOpenCanvasManager,
             )
         }
+    }
+}
+
+@Composable
+private fun PixelFloatingTopBar(
+    settingsOpen: Boolean,
+    onOpenSettings: () -> Unit,
+    onOpenCanvasManager: () -> Unit,
+    onImportLatex: () -> Unit,
+    onInsertImage: () -> Unit,
+    onExport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val view = androidx.compose.ui.platform.LocalView.current
+    var selected by androidx.compose.runtime.mutableIntStateOf(-1)
+    androidx.compose.runtime.LaunchedEffect(settingsOpen) {
+        if (settingsOpen) selected = 0
+    }
+    val pillIndex by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = selected.coerceAtLeast(0).toFloat(),
+        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(
+            com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current,
+        ),
+        label = "pixel-toolbar-pill",
+    )
+    val actions = listOf(
+        Triple(Icons.Outlined.Menu, stringResource(R.string.cd_settings), onOpenSettings),
+        Triple(Icons.Outlined.Functions, stringResource(R.string.cd_import_latex), onImportLatex),
+        Triple(Icons.Outlined.AddPhotoAlternate, stringResource(R.string.cd_insert_image), onInsertImage),
+        Triple(Icons.Outlined.IosShare, stringResource(R.string.cd_export), onExport),
+        Triple(Icons.Outlined.Dashboard, stringResource(R.string.cd_canvas_manager), onOpenCanvasManager),
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .shadow(3.dp, androidx.compose.foundation.shape.CircleShape)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(scheme.secondaryContainer),
+        ) {
+            val slot = maxWidth / actions.size
+            if (selected >= 0) {
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 6.dp, horizontal = 6.dp)
+                        .offset(x = slot * pillIndex)
+                        .width(slot - 12.dp)
+                        .height(46.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(scheme.primaryContainer),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().height(58.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                actions.forEachIndexed { index, (icon, description, action) ->
+                    PixelBarButton(
+                        icon = icon,
+                        contentDescription = description,
+                        selected = selected == index,
+                        spin = index == 0,
+                        onClick = {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                            selected = index
+                            action()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = slot)
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(scheme.onSecondaryContainer.copy(alpha = 0.28f)),
+            )
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = slot * (actions.size - 1))
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(scheme.onSecondaryContainer.copy(alpha = 0.28f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PixelBarButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    spin: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val motion = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 1.15f else 1f,
+        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motion),
+        label = "pixel-bar-icon",
+    )
+    val turn by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (spin && pressed) 12f else 0f,
+        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motion),
+        label = "pixel-bar-spin",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                rotationZ = turn
+            }
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (selected) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

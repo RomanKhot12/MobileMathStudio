@@ -102,6 +102,8 @@ class ExactFractionComplexTest {
         assertComplexRoots("2x^2 + 2x + 1 = 0", "-1/2 + (1/2)i", "-1/2 - (1/2)i")
         assertComplexRoots("ix - 3 = 0", "-3i")
         assertComplexRoots("i*x - 3 = 0", "-3i")
+        assertComplexRoots("0.5x^2 + 0.5 = 0", "i", "-i")
+        assertComplexRoots("0.4x = 3", "15/2")
         val quartic = complexExact("x^4 + 16 = 0")
         assertEquals("four roots:\n$quartic", 4, quartic.lines().count { it.isNotBlank() })
         assertTrue(quartic, quartic.contains("i"))

@@ -34,6 +34,21 @@ class TypeCanvasStateTest {
     }
 
     @Test
+    fun emptyCellDisappearsWhenFocusMovesToAnExistingCard() {
+        val state = TypeCanvasState()
+        state.createCellAtScreen(Offset(10f, 10f))
+        state.insert("x")
+        val filled = state.focusedId
+        state.createCellAtScreen(Offset(200f, 300f))
+        assertEquals(2, state.cells.size)
+
+        state.focus(filled!!)
+
+        assertEquals(1, state.cells.size)
+        assertEquals(filled, state.focusedId)
+    }
+
+    @Test
     fun untouchedCellDisappearsWhenFocusIsCleared() {
         val state = TypeCanvasState()
         state.createCellAtScreen(Offset(10f, 10f))

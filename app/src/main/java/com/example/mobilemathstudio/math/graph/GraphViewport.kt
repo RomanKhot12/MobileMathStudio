@@ -74,6 +74,33 @@ data class GraphViewport(
         return xMin + px / width * xSpan
     }
 
+    /**
+     * Expands the shorter axis so one math unit is the same number of pixels
+     * on X and on Y. The center and the coarser scale stay put.
+     */
+    fun isometric(widthPx: Float, heightPx: Float): GraphViewport {
+        if (widthPx <= 1f || heightPx <= 1f) return sanitized()
+        val cx = (xMin + xMax) / 2.0
+        val cy = (yMin + yMax) / 2.0
+        val unitsPerPx = max(xSpan / widthPx, ySpan / heightPx)
+        val halfX = unitsPerPx * widthPx / 2.0
+        val halfY = unitsPerPx * heightPx / 2.0
+        return copy(
+            xMin = cx - halfX,
+            xMax = cx + halfX,
+            yMin = cy - halfY,
+            yMax = cy + halfY,
+        ).sanitized()
+    }
+
+    fun isOneToOne(widthPx: Float, heightPx: Float): Boolean {
+        if (widthPx <= 1f || heightPx <= 1f) return true
+        val pixelsX = widthPx / xSpan
+        val pixelsY = heightPx / ySpan
+        val scale = max(abs(pixelsX), abs(pixelsY)).coerceAtLeast(1e-9)
+        return abs(pixelsX - pixelsY) / scale < 1e-3
+    }
+
     fun yOf(py: Float, height: Float): Double {
         if (height <= 0f) return (yMin + yMax) / 2
         return yMax - py / height * ySpan

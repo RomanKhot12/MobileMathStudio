@@ -69,9 +69,12 @@ fun CanvasManagerContent(
     rootModifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
-    val primary = if (dark) WinTextPrimary else WinLightTextPrimary
-    val secondary = if (dark) WinTextSecondary else WinLightTextSecondary
-    val muted = if (dark) WinTextMuted else WinLightTextMuted
+    val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
+    val primary = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val secondary = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextSecondary else WinLightTextSecondary
+    val muted = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextMuted else WinLightTextMuted
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
@@ -100,8 +103,8 @@ fun CanvasManagerContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
+                .clip(RoundedCornerShape(if (pixel) 24.dp else 14.dp))
+                .background(if (pixel) scheme.primaryContainer else scheme.primary.copy(alpha = 0.18f))
                 .clickable {
                     newName = ""
                     showCreateDialog = true
@@ -110,11 +113,15 @@ fun CanvasManagerContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(Icons.Outlined.Add, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Icon(
+                Icons.Outlined.Add,
+                contentDescription = null,
+                tint = if (pixel) scheme.onPrimaryContainer else scheme.primary,
+            )
             Text(
                 text = stringResource(R.string.canvas_create),
                 style = MaterialTheme.typography.titleMedium,
-                color = primary,
+                color = if (pixel) scheme.onPrimaryContainer else primary,
             )
         }
 
@@ -221,13 +228,20 @@ private fun CanvasRow(
     onDeleteRequest: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    val highlight = if (dark) Color.White.copy(alpha = 0.08f) else WinLightTextPrimary.copy(alpha = 0.06f)
-    val danger = if (dark) WinDanger else WinLightDanger
+    val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
+    val highlight = when {
+        pixel -> scheme.secondaryContainer
+        dark -> Color.White.copy(alpha = 0.08f)
+        else -> WinLightTextPrimary.copy(alpha = 0.06f)
+    }
+    val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(if (pixel) 20.dp else 12.dp))
             .background(if (active) highlight else Color.Transparent)
             .clickable(onClick = onSelect)
             .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),

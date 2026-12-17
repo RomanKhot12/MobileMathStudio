@@ -7,6 +7,21 @@ import java.math.BigInteger
 /** One `x = value` row of an answer. [label] is empty for a bare value. */
 data class AnswerLine(val label: String, val value: String)
 
+/** `{` is a simultaneous system, `[` is a disjunction of answers. */
+enum class AnswerBrace { None, System, Union }
+
+/** One solution set, with the brace that should stand beside it. */
+data class AnswerBlock(val lines: List<AnswerLine>, val brace: AnswerBrace)
+
+/**
+ * Blank lines separate alternative solution sets. Several variables in one
+ * set are a system; several values of one variable are a disjunction.
+ */
+data class AnswerPresentation(
+    val blocks: List<AnswerBlock>,
+    val outer: AnswerBrace,
+)
+
 /** A mixed number: `whole` plus `num/den`, all written without a sign. */
 data class MixedNumber(val whole: String, val num: String, val den: String)
 
@@ -17,6 +32,8 @@ data class MixedNumber(val whole: String, val num: String, val den: String)
 object AnswerMath {
 
     private val FRACTION = Regex("""(-?(?:\d+|π|e))\s*/\s*(\d+|π|e)""")
+    private val SIMPLE_FRACTION = Regex("""(-?(?:\d+|[A-Za-zπe]+))/(\d+|[A-Za-zπe]+)""")
+    private val TOKEN = Regex("""[A-Za-zπe0-9]+""")
     private val WHOLE_FRACTION = Regex("""^\s*(-?\d+)\s*/\s*(\d+)\s*$""")
     private val LONG_TAIL = Regex("""[.,]\d{11,}""")
     private val IMAGINARY = Regex("""(^|[^A-Za-z])i($|[^A-Za-z])""")
@@ -25,11 +42,31 @@ object AnswerMath {
 
     fun split(text: String): List<AnswerLine> = text.lines()
         .filter { it.isNotBlank() }
-        .map { line ->
-            val at = line.indexOf('=')
-            if (at < 0) AnswerLine(label = "", value = line.trim())
-            else AnswerLine(label = line.take(at).trim(), value = line.substring(at + 1).trim())
+        .map { parseLine(it) }
+
+    fun present(text: String): AnswerPresentation {
+        val blocks = text.split(Regex("""\n\s*\n"""))
+            .map { block -> block.lines().filter { it.isNotBlank() }.map { parseLine(it) } }
+            .filter { it.isNotEmpty() }
+            .map { lines -> AnswerBlock(lines, braceFor(lines)) }
+        return AnswerPresentation(blocks, AnswerBrace.None)
+    }
+
+    private fun parseLine(line: String): AnswerLine {
+        val at = line.indexOf('=')
+        return if (at < 0) AnswerLine(label = "", value = line.trim())
+        else AnswerLine(label = line.take(at).trim(), value = line.substring(at + 1).trim())
+    }
+
+    private fun braceFor(lines: List<AnswerLine>): AnswerBrace {
+        if (lines.size < 2) return AnswerBrace.None
+        val labels = lines.map { it.label }.filter { it.isNotEmpty() }
+        return if (labels.size >= 2 && labels.distinct().size >= 2) {
+            AnswerBrace.System
+        } else {
+            AnswerBrace.None
         }
+    }
 
     /**
      * Renders a value as a formula. Every `a/b` inside it becomes a fraction with
@@ -112,22 +149,91 @@ object AnswerMath {
     private fun valueNodes(value: String): List<MathNode> {
         val nodes = mutableListOf<MathNode>()
         var index = 0
-        for (match in FRACTION.findAll(value)) {
-            if (match.range.first > index) {
-                nodes += MathNode.Text(value.substring(index, match.range.first))
+        while (index < value.length) {
+            val fraction = fractionAt(value, index)
+            if (fraction == null) {
+                val next = nextFractionStart(value, index + 1)
+                val end = next ?: value.length
+                if (end > index) nodes += MathNode.Text(value.substring(index, end))
+                index = end
+            } else {
+                if (fraction.start > index) nodes += MathNode.Text(value.substring(index, fraction.start))
+                nodes += fractionNodes(fraction.numerator, fraction.denominator)
+                index = fraction.end
             }
-            nodes += fractionNodes(match.groupValues[1], match.groupValues[2])
-            index = match.range.last + 1
         }
-        if (index < value.length) nodes += MathNode.Text(value.substring(index))
         return nodes.ifEmpty { listOf(MathNode.Text(value)) }
     }
 
+    private data class FractionSpan(val start: Int, val end: Int, val numerator: String, val denominator: String)
+
+    /**
+     * A fraction whose numerator is a whole operand: `121/9`, `x/2`, or `(3*x)/4`.
+     * `sin(x)/2` stays text — the parenthesis belongs to the function.
+     */
+    private fun fractionAt(value: String, index: Int): FractionSpan? {
+        if (index >= value.length) return null
+        if (value[index] == '(' && operandStart(value, index)) {
+            val close = matchingClose(value, index) ?: return null
+            if (value.getOrNull(close + 1) != '/') return null
+            val den = denominatorAt(value, close + 2) ?: return null
+            return FractionSpan(index, den.end, value.substring(index + 1, close), den.text)
+        }
+        val simple = SIMPLE_FRACTION.find(value, index) ?: return null
+        if (simple.range.first != index) return null
+        if (!operandStart(value, index)) return null
+        return FractionSpan(index, simple.range.last + 1, simple.groupValues[1], simple.groupValues[2])
+    }
+
+    private fun nextFractionStart(value: String, from: Int): Int? {
+        var i = from
+        while (i < value.length) {
+            if (fractionAt(value, i) != null) return i
+            i++
+        }
+        return null
+    }
+
+    private fun operandStart(value: String, index: Int): Boolean {
+        if (index == 0) return true
+        val prev = value[index - 1]
+        return prev !in 'A'..'Z' && prev !in 'a'..'z' && prev !in '0'..'9' && prev != 'π'
+    }
+
+    private fun matchingClose(value: String, open: Int): Int? {
+        var depth = 0
+        for (i in open until value.length) {
+            when (value[i]) {
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth == 0) return i
+                }
+            }
+        }
+        return null
+    }
+
+    private data class DenSpan(val end: Int, val text: String)
+
+    private fun denominatorAt(value: String, start: Int): DenSpan? {
+        if (start >= value.length) return null
+        if (value[start] == '(') {
+            val close = matchingClose(value, start) ?: return null
+            return DenSpan(close + 1, value.substring(start + 1, close))
+        }
+        val match = TOKEN.find(value, start) ?: return null
+        if (match.range.first != start) return null
+        return DenSpan(match.range.last + 1, match.value)
+    }
+
+    private fun displayOperand(raw: String): String = raw.replace("*", "")
+
     private fun fractionNodes(numerator: String, denominator: String): List<MathNode> {
-        val negative = numerator.startsWith("-")
+        val negative = numerator.trim().startsWith("-")
         val fraction = MathNode.Fraction(
-            num = MathNode.Text(numerator.removePrefix("-")),
-            den = MathNode.Text(denominator),
+            num = MathNode.Text(displayOperand(numerator.removePrefix("-").trim())),
+            den = MathNode.Text(displayOperand(denominator.trim())),
         )
         // The sign belongs beside the bar, not on top of it.
         return if (negative) listOf(MathNode.Text(MINUS), fraction) else listOf(fraction)

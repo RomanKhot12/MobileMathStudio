@@ -1,13 +1,17 @@
 package com.example.mobilemathstudio
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
@@ -27,6 +31,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -44,14 +49,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.mobilemathstudio.math.CasWorker
 import com.example.mobilemathstudio.performance.GlassQuality
-import com.example.mobilemathstudio.performance.Motion
 import com.example.mobilemathstudio.performance.rememberPerformanceMonitor
 import com.example.mobilemathstudio.performance.rememberPerformanceSnapshot
 import com.example.mobilemathstudio.persistence.AppStore
 import com.example.mobilemathstudio.persistence.PersistedCanvas
 import com.example.mobilemathstudio.ui.canvas.TypeCanvasState
+import com.example.mobilemathstudio.ui.components.CanvasImageStorage
 import com.example.mobilemathstudio.ui.components.FloatingTopBar
 import com.example.mobilemathstudio.ui.components.LatexImportDialog
+import com.example.mobilemathstudio.ui.components.MathCadWorksheetRibbon
+import com.example.mobilemathstudio.ui.components.NoteEditDialog
 import com.example.mobilemathstudio.ui.export.ExportScreen
 import com.example.mobilemathstudio.ui.glass.liquidGlassBackdropSource
 import com.example.mobilemathstudio.ui.glass.rememberLiquidGlassBackdropState
@@ -96,6 +103,7 @@ fun MathCadApp() {
     var activeCanvasId by remember { mutableStateOf(initial.activeCanvasId) }
     var showCanvasSheet by remember { mutableStateOf(false) }
     var showLatexImport by remember { mutableStateOf(false) }
+    var showNewNoteDialog by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var onboardingDone by remember { mutableStateOf(initial.onboardingDone) }
@@ -132,6 +140,41 @@ fun MathCadApp() {
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            scope.launch {
+                val imported = CanvasImageStorage.importPickedImage(context, pickedUri)
+                if (imported != null) {
+                    typeCanvas.createImageCell(uri = imported.first, aspectRatio = imported.second)
+                }
+            }
+        }
+    }
+    val launchImagePicker: () -> Unit = {
+        CrashGuard.run {
+            imagePicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        }
+    }
+
+    typeCanvas.mathCadMode = settings.experimentalMathCad
+    // Live top-to-bottom reactive worksheet evaluation — strictly gated behind Experimental MathCAD mode.
+    val liveSheetSignature = if (settings.experimentalMathCad) {
+        typeCanvas.cells
+            .filter { it.usesMathKeyboard }
+            .map { "${it.id}|${it.text}|${kotlin.math.round(it.position.y / 18f)}|${kotlin.math.round(it.position.x / 18f)}" }
+    } else {
+        emptyList()
+    }
+    LaunchedEffect(settings.experimentalMathCad, settings.numberDomain, liveSheetSignature) {
+        if (!settings.experimentalMathCad) return@LaunchedEffect
+        delay(380)
+        typeCanvas.recalculateWorksheet()
+    }
 
     fun cacheActive() {
         val meta = canvases.firstOrNull { it.id == activeCanvasId }
@@ -214,9 +257,18 @@ fun MathCadApp() {
         decimalPlaces = settings.decimalPlaces,
         language = settings.language,
         liquidGlassEnabled = settings.liquidGlassEnabled,
+        designStyle = settings.designStyle,
+        pixelPalette = settings.pixelPalette,
     ) {
         val dark = LocalIsDarkTheme.current
-        val canvasBg = if (dark) WinCanvas else WinLightCanvas
+        val pixel = settings.designStyle == com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+        val canvasBg = if (pixel) {
+            androidx.compose.material3.MaterialTheme.colorScheme.surface
+        } else if (dark) {
+            WinCanvas
+        } else {
+            WinLightCanvas
+        }
         val backdropState = rememberLiquidGlassBackdropState(opaqueGroundColor = canvasBg)
         // Top bar refracts live canvas pan, zoom, and moving/editing formulas in real time.
         backdropState.redrawObserver = {
@@ -227,7 +279,7 @@ fun MathCadApp() {
             @Suppress("UNUSED_EXPRESSION")
             typeCanvas.cells
         }
-        val captureBackdrop = settings.liquidGlassEnabled && performance.glassQuality != GlassQuality.Scrim
+        val captureBackdrop = !pixel && settings.liquidGlassEnabled && performance.glassQuality != GlassQuality.Scrim
 
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -235,7 +287,7 @@ fun MathCadApp() {
             drawerContent = {
                 ModalDrawerSheet(
                     drawerContainerColor = Color.Transparent,
-                    drawerContentColor = if (dark) Color.White else WinLightTextPrimary,
+                    drawerContentColor = if (pixel) androidx.compose.material3.MaterialTheme.colorScheme.onSurface else if (dark) Color.White else WinLightTextPrimary,
                 ) {
                     SettingsPanel(
                         settings = settings,
@@ -248,18 +300,16 @@ fun MathCadApp() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (dark) WinBlack else WinLightCanvas),
+                    .background(if (pixel) canvasBg else if (dark) WinBlack else WinLightCanvas),
             ) {
                 val density = LocalDensity.current
                 val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 var topBarHeightDp by remember { mutableStateOf(76.dp) }
                 var keyboardHeightDp by remember { mutableStateOf(340.dp) }
                 val topBarInsetDp = (topBarHeightDp - statusTopDp).coerceAtLeast(72.dp).value
-                val animatedBottomInset by animateFloatAsState(
-                    targetValue = if (typeCanvas.isKeyboardVisible) keyboardHeightDp.value else 0f,
-                    animationSpec = Motion.spatial(performance.animationsEnabled),
-                    label = "canvas-kbd-inset",
-                )
+                // The keyboard slides on its own layer. The canvas inset snaps once,
+                // so a hide/show does not remeasure every formula on every frame.
+                val bottomInsetDp = if (typeCanvas.isKeyboardVisible) keyboardHeightDp else 0.dp
 
                 // Live workspace captured as the shared Liquid Glass backdrop (skipped in Scrim).
                 // The outer Box spans the full screen so FloatingTopBar and MathKeyboard share
@@ -282,58 +332,117 @@ fun MathCadApp() {
                     ) {
                         TypeModeWorkspace(
                             state = typeCanvas,
-                            bottomInsetDp = animatedBottomInset,
+                            bottomInsetDp = bottomInsetDp.value,
                             topInsetDp = topBarInsetDp,
                         )
                     }
                 }
 
-                FloatingTopBar(
-                    backdropState = backdropState,
-                    onOpenSettings = { scope.launch { drawerState.open() } },
-                    onOpenCanvasManager = { showCanvasSheet = true },
-                    onImportLatex = { showLatexImport = true },
-                    onExport = {
-                        typeCanvas.clearFocus()
-                        showExport = true
-                    },
+                Column(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
+                        .fillMaxWidth()
                         .onGloballyPositioned { coords ->
                             val height = with(density) { coords.size.height.toDp() }
                             if (height > 40.dp) topBarHeightDp = height
                         },
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    FloatingTopBar(
+                        backdropState = backdropState,
+                        settingsOpen = drawerState.isOpen,
+                        onOpenSettings = { scope.launch { drawerState.open() } },
+                        onOpenCanvasManager = { showCanvasSheet = true },
+                        onImportLatex = { showLatexImport = true },
+                        onInsertImage = launchImagePicker,
+                        onExport = {
+                            typeCanvas.clearFocus()
+                            showExport = true
+                        },
+                    )
+                    if (settings.experimentalMathCad) {
+                        MathCadWorksheetRibbon(
+                            snapToGrid = typeCanvas.snapToGrid,
+                            definitions = typeCanvas.worksheetDefinitions,
+                            onInsertAssign = {
+                                if (typeCanvas.focusedCell?.usesMathKeyboard == true) {
+                                    typeCanvas.insert(":=")
+                                } else {
+                                    scope.launch {
+                                        typeCanvas.createCellCentered()
+                                        typeCanvas.insert("a:=")
+                                    }
+                                }
+                            },
+                            onAddNote = { showNewNoteDialog = true },
+                            onInsertImage = launchImagePicker,
+                            onToggleGrid = { typeCanvas.snapToGrid = !typeCanvas.snapToGrid },
+                            onJumpToCell = { cellId -> typeCanvas.focus(cellId) },
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                        )
+                    }
+                }
 
+                typeCanvas.numberDomain = settings.numberDomain
+                val latestSettings = rememberUpdatedState(settings)
+                val clearCanvasRequest = rememberUpdatedState<() -> Unit>({ showClearConfirm = true })
+                val onKeyboardAction = remember(typeCanvas, scope, performanceMonitor) {
+                    { action: com.example.mobilemathstudio.ui.keyboard.KeyAction ->
+                        performanceMonitor.notifyInteraction()
+                        when (action) {
+                            is com.example.mobilemathstudio.ui.keyboard.KeyAction.Insert ->
+                                typeCanvas.insert(action.token, action.cursorBack)
+                            is com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertExponent ->
+                                typeCanvas.insertExponent(action.token)
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertFraction ->
+                                typeCanvas.insertFraction()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertPower ->
+                                typeCanvas.insertPower()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertSqrt ->
+                                typeCanvas.insertSqrt()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertNthRoot ->
+                                typeCanvas.insertNthRoot()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertSystem ->
+                                scope.launch { typeCanvas.createOrWrapSystem() }.let { }
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.ConfirmSlot ->
+                                typeCanvas.confirmNestedSlot()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.Backspace ->
+                                typeCanvas.backspace()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.ClearAll ->
+                                typeCanvas.clearAll()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.ClearCanvas ->
+                                clearCanvasRequest.value()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.Undo ->
+                                typeCanvas.undo()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.Redo ->
+                                typeCanvas.redo()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.CursorLeft ->
+                                typeCanvas.moveCursor(-1)
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.CursorRight ->
+                                typeCanvas.moveCursor(1)
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.Submit ->
+                                scope.launch { typeCanvas.submitFocused() }.let { }
+                            else -> Unit
+                        }
+                    }
+                }
+                val onNumberDomain = remember {
+                    { domain: com.example.mobilemathstudio.settings.NumberDomain ->
+                        settings = latestSettings.value.copy(numberDomain = domain)
+                    }
+                }
+                val onCollapseKeyboard = remember(typeCanvas) { { typeCanvas.collapseKeyboard() } }
                 MathKeyboard(
                     visible = typeCanvas.isKeyboardVisible,
+                    numberDomain = settings.numberDomain,
+                    onNumberDomain = onNumberDomain,
+                    showPageButtons = settings.showKeyboardPageKeys,
                     nestedSlot = typeCanvas.isInNestedSlot,
                     canUndo = typeCanvas.canUndo,
                     canRedo = typeCanvas.canRedo,
-                    onCollapse = { typeCanvas.collapseKeyboard() },
+                    onCollapse = onCollapseKeyboard,
                     backdropState = backdropState,
-                    onAction = { action ->
-                        performanceMonitor.notifyInteraction()
-                        when (action) {
-                            is KeyAction.Insert -> typeCanvas.insert(action.token, action.cursorBack)
-                            is KeyAction.InsertExponent -> typeCanvas.insertExponent(action.token)
-                            KeyAction.InsertFraction -> typeCanvas.insertFraction()
-                            KeyAction.InsertPower -> typeCanvas.insertPower()
-                            KeyAction.InsertSqrt -> typeCanvas.insertSqrt()
-                            KeyAction.InsertNthRoot -> typeCanvas.insertNthRoot()
-                            KeyAction.InsertSystem -> scope.launch { typeCanvas.createOrWrapSystem() }
-                            KeyAction.ConfirmSlot -> typeCanvas.confirmNestedSlot()
-                            KeyAction.Backspace -> typeCanvas.backspace()
-                            KeyAction.ClearAll -> typeCanvas.clearAll()
-                            KeyAction.ClearCanvas -> showClearConfirm = true
-                            KeyAction.Undo -> typeCanvas.undo()
-                            KeyAction.Redo -> typeCanvas.redo()
-                            KeyAction.CursorLeft -> typeCanvas.moveCursor(-1)
-                            KeyAction.CursorRight -> typeCanvas.moveCursor(1)
-                            KeyAction.Submit -> scope.launch { typeCanvas.submitFocused() }
-                            else -> Unit
-                        }
-                    },
+                    onAction = onKeyboardAction,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .onGloballyPositioned { coords ->
@@ -355,7 +464,7 @@ fun MathCadApp() {
                             ) {
                                 Text(
                                     text = stringResource(R.string.clear_canvas_confirm),
-                                    color = if (dark) WinDanger else WinLightDanger,
+                                    color = if (pixel) androidx.compose.material3.MaterialTheme.colorScheme.error else if (dark) WinDanger else WinLightDanger,
                                 )
                             }
                         },
@@ -379,11 +488,12 @@ fun MathCadApp() {
         }
 
         if (showCanvasSheet) {
+            val scheme = androidx.compose.material3.MaterialTheme.colorScheme
             ModalBottomSheet(
                 onDismissRequest = { showCanvasSheet = false },
                 sheetState = sheetState,
-                containerColor = if (dark) Color(0xFF161618) else WinLightCanvas,
-                contentColor = if (dark) Color.White else WinLightTextPrimary,
+                containerColor = if (pixel) scheme.surfaceContainerLow else if (dark) Color(0xFF161618) else WinLightCanvas,
+                contentColor = if (pixel) scheme.onSurface else if (dark) Color.White else WinLightTextPrimary,
             ) {
                 CanvasManagerContent(
                     canvases = canvases,
@@ -479,6 +589,18 @@ fun MathCadApp() {
                     rootModifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+
+        if (showNewNoteDialog) {
+            NoteEditDialog(
+                initialText = "",
+                initialHeading = false,
+                onDismiss = { showNewNoteDialog = false },
+                onConfirm = { text, heading ->
+                    showNewNoteDialog = false
+                    scope.launch { typeCanvas.createNoteCell(text = text, isHeading = heading) }
+                },
+            )
         }
 
         if (showLatexImport) {

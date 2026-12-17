@@ -47,6 +47,7 @@ object FunctionGraph {
         steps: Int = 360,
         yMin: Double = xMin,
         yMax: Double = xMax,
+        adaptive: Boolean = true,
     ): List<GraphSeries> {
         if (!(xMax > xMin) || steps < 2) return emptyList()
         val window = Window(xMin, xMax, yMin, if (yMax > yMin) yMax else yMin + (xMax - xMin))
@@ -89,14 +90,14 @@ object FunctionGraph {
                     val clip = compileSystemClip(inequalityLines.flatMap { it.second })
                     if (!clip.isEmpty) {
                         for (eqLine in equationLines) {
-                            series += sampleClippedEquation(eqLine.raw, clip, window, steps, eqLine.index)
+                            series += sampleClippedEquation(eqLine.raw, clip, window, steps, eqLine.index, adaptive)
                         }
                     }
                 }
 
                 // Case 2: Standalone inequality (or system of inequalities only) → shaded region + boundary.
                 equationLines.isEmpty() && inequalityLines.isNotEmpty() -> {
-                    series += sampleInequalityGroup(inequalityLines, window, steps)
+                    series += sampleInequalityGroup(inequalityLines, window, steps, adaptive)
                 }
 
                 // Case 3: Pure equations/points/constants (preserve classic pairing across loose constants).
@@ -106,7 +107,7 @@ object FunctionGraph {
                             is Atom.Point -> series += pointSeries(atom.label, atom.x, atom.y, eqLine.index)
                             is Atom.XConst -> looseXConsts += eqLine.index to atom
                             is Atom.YConst -> looseYConsts += eqLine.index to atom
-                            is Atom.Curve -> series += sampleOne(atom.raw, null, window, steps, eqLine.index)
+                            is Atom.Curve -> series += sampleOne(atom.raw, null, window, steps, eqLine.index, adaptive)
                         }
                     }
                 }
@@ -127,8 +128,13 @@ object FunctionGraph {
         return series
     }
 
-    fun sampleIn(expressions: List<String>, viewport: GraphViewport, steps: Int = 360): List<GraphSeries> =
-        sample(expressions, viewport.xMin, viewport.xMax, steps, viewport.yMin, viewport.yMax)
+    fun sampleIn(
+        expressions: List<String>,
+        viewport: GraphViewport,
+        steps: Int = 360,
+        adaptive: Boolean = true,
+    ): List<GraphSeries> =
+        sample(expressions, viewport.xMin, viewport.xMax, steps, viewport.yMin, viewport.yMax, adaptive)
 
     private data class IndexedLine(val index: Int, val raw: String)
 
@@ -273,6 +279,7 @@ object FunctionGraph {
         window: Window,
         steps: Int,
         index: Int,
+        adaptive: Boolean,
     ): List<GraphSeries> {
         val atom = classifyAtom(raw)
         return when (atom) {
@@ -286,9 +293,9 @@ object FunctionGraph {
             }
             is Atom.YConst -> {
                 // Horizontal line y = c clipped by X-bounds and general constraints.
-                sampleOne(atom.label, clip, window, steps, index)
+                sampleOne(atom.label, clip, window, steps, index, adaptive)
             }
-            is Atom.Curve -> sampleOne(atom.raw, clip, window, steps, index)
+            is Atom.Curve -> sampleOne(atom.raw, clip, window, steps, index, adaptive)
         }
     }
 
@@ -298,6 +305,7 @@ object FunctionGraph {
         inequalityLines: List<Pair<IndexedLine, List<InequalityDomainSolver.Relation>>>,
         window: Window,
         steps: Int,
+        adaptive: Boolean,
     ): List<GraphSeries> {
         val allPairs = inequalityLines.flatMap { (line, rels) -> rels.map { line to it } }
         val allCompiled = allPairs.mapNotNull { (_, rel) -> compileConstraint(rel) }
@@ -306,7 +314,7 @@ object FunctionGraph {
         // Fast exact polygon path for a single standalone inequality (e.g. `y > x + 1`, `x ≤ 2`, `y ≤ x^2`).
         if (allPairs.size == 1) {
             val (line, rel) = allPairs.single()
-            sampleSingleInequality(line.raw, rel, window, steps, line.index)?.let { return listOf(it) }
+            sampleSingleInequality(line.raw, rel, window, steps, line.index, adaptive)?.let { return listOf(it) }
         }
 
         // General multi-inequality region (or chained `-2 < x ≤ 3`):
@@ -328,7 +336,7 @@ object FunctionGraph {
         for ((line, rel) in allPairs) {
             val strict = rel.op == ">" || rel.op == "<"
             val eqRaw = "${rel.left}=${rel.right}"
-            val boundarySeries = sampleOne(eqRaw, null, window, steps, line.index)
+            val boundarySeries = sampleOne(eqRaw, null, window, steps, line.index, adaptive)
             for (b in boundarySeries) {
                 out += b.copy(label = line.raw, dashed = strict)
             }
@@ -342,6 +350,7 @@ object FunctionGraph {
         window: Window,
         steps: Int,
         index: Int,
+        adaptive: Boolean,
     ): GraphSeries? {
         val strict = rel.op == ">" || rel.op == "<"
         val isGreater = rel.op == ">" || rel.op == ">=" || rel.op == "≥"
@@ -358,7 +367,7 @@ object FunctionGraph {
         }
         if (explicitY != null) {
             val (rhsBody, shadeAbove) = explicitY
-            val boundary = sampleExplicit(raw, rhsBody, window.xMin, window.xMax, steps, null, null, window, index)
+            val boundary = sampleExplicit(raw, rhsBody, window.xMin, window.xMax, steps, null, null, window, index, adaptive)
                 ?: return null
             val capY = if (shadeAbove) window.yMax + padY else window.yMin - padY
             val polys = buildPolygonsFromExplicitY(boundary.points, capY)
@@ -413,7 +422,7 @@ object FunctionGraph {
 
         // 4) General 2D inequality (e.g. `x^2 + y^2 < 4`, `x + y ≥ 2`)
         val constraint = compileConstraint(rel) ?: return null
-        val boundary = sampleImplicit(raw, "(${rel.left})-(${rel.right})", window.xMin, window.xMax, steps, null, null, window, index)
+        val boundary = sampleImplicit(raw, "(${rel.left})-(${rel.right})", window.xMin, window.xMax, steps, null, null, window, index, adaptive)
         val polys = buildGridRegionPolygons(listOf(constraint), window)
         return GraphSeries(
             label = raw,
@@ -553,6 +562,7 @@ object FunctionGraph {
         window: Window,
         steps: Int,
         index: Int,
+        adaptive: Boolean = true,
     ): List<GraphSeries> {
         val (bodyRaw, inlineDomain) = GraphDomainParser.split(raw)
         val expr = MathEngine.normalizeForCheck(bodyRaw.ifBlank { raw })
@@ -576,10 +586,10 @@ object FunctionGraph {
             return when {
                 isSoloVar(left, "y") && "y" !in rUnk ->
                     if (hi <= lo) emptyList()
-                    else listOfNotNull(sampleExplicit(raw, right, lo, hi, steps, mergedXDomain, clip, window, index))
+                    else listOfNotNull(sampleExplicit(raw, right, lo, hi, steps, mergedXDomain, clip, window, index, adaptive))
                 isSoloVar(right, "y") && "y" !in lUnk ->
                     if (hi <= lo) emptyList()
-                    else listOfNotNull(sampleExplicit(raw, left, lo, hi, steps, mergedXDomain, clip, window, index))
+                    else listOfNotNull(sampleExplicit(raw, left, lo, hi, steps, mergedXDomain, clip, window, index, adaptive))
                 isSoloVar(left, "x") && rUnk.isEmpty() ->
                     if (clip != null) {
                         listOfNotNull(sampleExplicitXOfY(raw, right, clip, window, steps, index))
@@ -598,15 +608,15 @@ object FunctionGraph {
                     listOfNotNull(sampleExplicitXOfY(raw, left, clip, window, steps, index))
                 else ->
                     if (hi <= lo) emptyList()
-                    else listOfNotNull(sampleImplicit(raw, "($left)-($right)", lo, hi, steps, mergedXDomain, clip, window, index))
+                    else listOfNotNull(sampleImplicit(raw, "($left)-($right)", lo, hi, steps, mergedXDomain, clip, window, index, adaptive))
             }
         }
         if (hi <= lo) return emptyList()
         val unknowns = unknownsOf(expr)
         return when {
-            unknowns.isEmpty() -> listOfNotNull(sampleExplicit(raw, expr, lo, hi, steps, mergedXDomain, clip, window, index))
-            "y" in unknowns -> listOfNotNull(sampleImplicit(raw, expr, lo, hi, steps, mergedXDomain, clip, window, index))
-            else -> listOfNotNull(sampleExplicit(raw, expr, lo, hi, steps, mergedXDomain, clip, window, index))
+            unknowns.isEmpty() -> listOfNotNull(sampleExplicit(raw, expr, lo, hi, steps, mergedXDomain, clip, window, index, adaptive))
+            "y" in unknowns -> listOfNotNull(sampleImplicit(raw, expr, lo, hi, steps, mergedXDomain, clip, window, index, adaptive))
+            else -> listOfNotNull(sampleExplicit(raw, expr, lo, hi, steps, mergedXDomain, clip, window, index, adaptive))
         }
     }
 
@@ -625,6 +635,7 @@ object FunctionGraph {
         val bigJump = ySpan * 0.1
         val out = ArrayList<GraphPoint>(1024)
         val edges = ArrayList<Edge>()
+        private val pointBudget = 8000
 
         fun rawF(x: Double): Double {
             vars["x"] = x
@@ -642,6 +653,10 @@ object FunctionGraph {
 
         /** Appends the curve over (x0, x1]; the point at x0 is already in [out]. */
         fun refine(x0: Double, y0: Double, x1: Double, y1: Double, depth: Int) {
+            if (out.size >= pointBudget) {
+                out += GraphPoint(x1, y1)
+                return
+            }
             val f0 = y0.isFinite()
             val f1 = y1.isFinite()
             if (!f0 && !f1) {
@@ -678,15 +693,27 @@ object FunctionGraph {
             val ym = f(xm)
             if (ym.isFinite()) {
                 val flat = abs(ym - (y0 + y1) / 2) <= tol && dy <= bigJump
-                val farAbove = y0 > yMax + ySpan && y1 > yMax + ySpan && ym > yMax + ySpan
-                val farBelow = y0 < yMin - ySpan && y1 < yMin - ySpan && ym < yMin - ySpan
-                if (flat || farAbove || farBelow) {
+                if (flat || safelyOffscreen(y0, ym, y1)) {
                     out += GraphPoint(x1, y1)
                     return
                 }
             }
             refine(x0, y0, xm, ym, depth - 1)
             refine(xm, ym, x1, y1, depth - 1)
+        }
+
+        /**
+         * Both samples sit on the same side of the window, and the variation seen so
+         * far cannot reach the visible band. A large swing still refines — that is
+         * how a coarse step on a tall wave used to skip the part that crosses the screen.
+         */
+        private fun safelyOffscreen(y0: Double, ym: Double, y1: Double): Boolean {
+            val low = min(y0, min(ym, y1))
+            val high = max(y0, max(ym, y1))
+            val variation = high - low
+            val gapAbove = low - (yMax + ySpan)
+            val gapBelow = (yMin - ySpan) - high
+            return gapAbove > variation || gapBelow > variation
         }
 
         private fun closeToEdge(x0: Double, y0: Double, x1: Double, y1: Double) {
@@ -739,7 +766,10 @@ object FunctionGraph {
                 }
             }
             val remaining = abs(fb - fa)
-            return remaining > initial * 0.25 && remaining > tol
+            if (abs(fb) > max(abs(y0), abs(y1)) * 3.0 && abs(fb) > max(ySpan, 1.0) * 1.5) return true
+            // A smooth steep arc flattens under bisection. Cutting it whenever the
+            // coarse step is merely large is what made wide views stop mid-screen.
+            return remaining > initial * 0.85 && remaining > max(ySpan * 4.0, 1e3)
         }
 
         fun edgeMarker(edge: Edge, xSpan: Double): GraphMarker? {
@@ -799,9 +829,11 @@ object FunctionGraph {
         clip: SystemClip?,
         window: Window,
         index: Int,
+        adaptive: Boolean = true,
     ): GraphSeries? {
         val compiled = CompiledExpression.compileOrNull(body) ?: return null
         val s = Explicit(compiled, domain, clip, window.yMin, window.yMax)
+        val depth = if (adaptive) MAX_DEPTH else 0
         val dx = (xMax - xMin) / steps
         var x0 = xMin
         var y0 = s.f(x0)
@@ -809,7 +841,7 @@ object FunctionGraph {
         for (i in 1..steps) {
             val x1 = if (i == steps) xMax else xMin + dx * i
             val y1 = s.f(x1)
-            s.refine(x0, y0, x1, y1, MAX_DEPTH)
+            s.refine(x0, y0, x1, y1, depth)
             x0 = x1
             y0 = y1
         }
@@ -996,9 +1028,10 @@ object FunctionGraph {
         clip: SystemClip?,
         window: Window,
         index: Int,
+        adaptive: Boolean = true,
     ): GraphSeries? {
         val compiled = CompiledExpression.compileOrNull(body) ?: return null
-        val nx = (steps / 2).coerceIn(48, 240)
+        val nx = if (adaptive) (steps / 2).coerceIn(64, 280) else (steps / 2).coerceIn(32, 96)
         val ny = nx
         val (yMin, yMax) = (clip?.yDomain ?: GraphDomain()).clip(window.yMin, window.yMax)
         if (yMax <= yMin) return null

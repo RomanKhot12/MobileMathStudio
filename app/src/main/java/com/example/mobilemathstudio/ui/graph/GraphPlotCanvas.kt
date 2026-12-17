@@ -35,7 +35,10 @@ import com.example.mobilemathstudio.math.graph.GraphPoint
 import com.example.mobilemathstudio.math.graph.GraphSeries
 import com.example.mobilemathstudio.math.graph.GraphViewport
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -54,13 +57,16 @@ val GraphSeriesPalette = listOf(
 
 val GraphLinkYellow = Color(0xFFFFC107)
 
-/** Base samples across the sampled window (visible span + one span each side). */
-private const val SAMPLE_STEPS = 900
+/** Fast pass: a point on every column of the visible window, no deep refinement. */
+private const val COARSE_STEPS = 240
+
+/** Detail pass across the visible span plus one span of overscan on each side. */
+private const val FINE_STEPS = 900
 
 /**
- * Curves sampled for [window]. Pan / zoom frames just re-project these points;
- * sampling runs again (off the main thread) only when the view leaves the window
- * or the zoom level drifts far enough to need a different resolution.
+ * Curves sampled for [window]. Pan / zoom frames just re-project these points.
+ * A coarse pass always covers the current view first; the adaptive pass replaces
+ * it off the main thread and must not be drawn once the camera has left its window.
  */
 private class SampledGraph(
     val expressions: List<String>,
@@ -68,15 +74,26 @@ private class SampledGraph(
     val visibleXSpan: Double,
     val visibleYSpan: Double,
     val series: List<GraphSeries>,
+    val detailed: Boolean,
 ) {
     fun covers(expr: List<String>, vp: GraphViewport): Boolean {
-        if (expr != expressions) return false
+        if (!detailed || expr != expressions) return false
         if (vp.xMin < window.xMin || vp.xMax > window.xMax) return false
         if (vp.yMin < window.yMin || vp.yMax > window.yMax) return false
         val zx = vp.xSpan / visibleXSpan
         val zy = vp.ySpan / visibleYSpan
         return zx in 0.55..1.8 && zy in 0.55..1.8
     }
+
+    fun contains(vp: GraphViewport): Boolean =
+        vp.xMin >= window.xMin && vp.xMax <= window.xMax &&
+            vp.yMin >= window.yMin && vp.yMax <= window.yMax
+}
+
+private fun GraphViewport.padded(fraction: Double): GraphViewport {
+    val dx = xSpan * fraction
+    val dy = ySpan * fraction
+    return GraphViewport(xMin - dx, xMax + dx, yMin - dy, yMax + dy)
 }
 
 private fun GraphViewport.overscanned(): GraphViewport =
@@ -92,19 +109,24 @@ fun GraphPlotCanvas(
     viewport: GraphViewport,
     dark: Boolean,
     modifier: Modifier = Modifier,
+    /** Material You grid and ink. Null keeps the original canvas. */
+    pixelChrome: com.example.mobilemathstudio.ui.theme.PixelGraphChrome? = null,
 ) {
     val density = LocalDensity.current
     val labelPx = with(density) { 10.dp.toPx() }
     val tickPx = with(density) { 4.dp.toPx() }
     val gridTargetPx = with(density) { 56.dp.toPx() }
-    val strokePx = with(density) { 1.7.dp.toPx() }
-    val markerPx = with(density) { 3.4.dp.toPx() }
-    val labelPaint = remember(dark, labelPx) {
+    val strokePx = with(density) { (if (pixelChrome != null) 2.4.dp else 1.7.dp).toPx() }
+    val markerPx = with(density) { (if (pixelChrome != null) 4.6.dp else 3.4.dp).toPx() }
+    val labelPaint = remember(dark, labelPx, pixelChrome?.label) {
         Paint().apply {
             isAntiAlias = true
             textSize = labelPx
             typeface = Typeface.SANS_SERIF
-            color = (if (dark) Color(0xFFCFCFCF) else Color(0xFF333333)).toArgb()
+            if (pixelChrome != null) {
+                fontFeatureSettings = "tnum"
+            }
+            color = (pixelChrome?.label ?: if (dark) Color(0xFFCFCFCF) else Color(0xFF333333)).toArgb()
         }
     }
     val curveStroke = remember(strokePx) {
@@ -125,24 +147,52 @@ fun GraphPlotCanvas(
     val liveExpressions by rememberUpdatedState(expressions)
     val liveViewport by rememberUpdatedState(viewport)
     LaunchedEffect(Unit) {
-        snapshotFlow { liveExpressions to liveViewport }.collectLatest { (expr, vp) ->
-            if (sampled?.covers(expr, vp) == true) return@collectLatest
-            val window = vp.overscanned()
-            val series = withContext(Dispatchers.Default) {
-                CrashGuard.run(emptyList<GraphSeries>()) {
-                    FunctionGraph.sampleIn(expr, window, SAMPLE_STEPS)
+        var refineJob: Job? = null
+        try {
+            snapshotFlow { liveExpressions to liveViewport }
+                .conflate()
+                .collect { (expr, vp) ->
+                    if (sampled?.covers(expr, vp) == true) return@collect
+                    refineJob?.cancel()
+                    val coarseWindow = vp.padded(0.08)
+                    val coarse = withContext(Dispatchers.Default) {
+                        CrashGuard.run(emptyList<GraphSeries>()) {
+                            FunctionGraph.sampleIn(expr, coarseWindow, COARSE_STEPS, adaptive = false)
+                        }
+                    }
+                    sampled = SampledGraph(expr, coarseWindow, vp.xSpan, vp.ySpan, coarse, detailed = false)
+                    val fineWindow = vp.overscanned()
+                    val spanX = vp.xSpan
+                    val spanY = vp.ySpan
+                    refineJob = launch {
+                        val fine = withContext(Dispatchers.Default) {
+                            CrashGuard.run(emptyList<GraphSeries>()) {
+                                FunctionGraph.sampleIn(expr, fineWindow, FINE_STEPS, adaptive = true)
+                            }
+                        }
+                        if (!isActive || liveExpressions != expr) return@launch
+                        if (!SampledGraph(expr, fineWindow, spanX, spanY, fine, detailed = true).contains(liveViewport)) {
+                            return@launch
+                        }
+                        sampled = SampledGraph(expr, fineWindow, spanX, spanY, fine, detailed = true)
+                    }
                 }
-            }
-            sampled = SampledGraph(expr, window, vp.xSpan, vp.ySpan, series)
+        } finally {
+            refineJob?.cancel()
         }
     }
 
-    val minorGrid = if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.05f)
-    val majorGrid = if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.13f)
-    val axis = if (dark) Color.White.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.72f)
-    val bg = if (dark) Color(0xFF121212) else Color(0xFFF7F7F7)
-    // Stale curves (old formula) are dropped instead of drawn against the new labels.
-    val current = sampled?.takeIf { it.expressions == expressions }
+    val minorGrid = pixelChrome?.minorGrid
+        ?: if (dark) Color.White.copy(alpha = 0.05f) else Color.Black.copy(alpha = 0.05f)
+    val majorGrid = pixelChrome?.majorGrid
+        ?: if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.13f)
+    val axis = pixelChrome?.axis
+        ?: if (dark) Color.White.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.72f)
+    val bg = pixelChrome?.background ?: if (dark) Color(0xFF121212) else Color(0xFFF7F7F7)
+    val axisWidth = if (pixelChrome != null) 2.8f else 2f
+    // Drop a sample that belongs to another formula, or to a camera the points no longer cover.
+    // Otherwise a zoom-out keeps painting the previous, smaller window and the curve stops mid-screen.
+    val current = sampled?.takeIf { it.expressions == expressions && it.contains(viewport) }
 
     Canvas(
         modifier = modifier
@@ -150,7 +200,7 @@ fun GraphPlotCanvas(
             .background(bg),
     ) {
         clipRect {
-            drawGridAxesAndLabels(viewport, minorGrid, majorGrid, axis, tickPx, gridTargetPx, labelPaint)
+            drawGridAxesAndLabels(viewport, minorGrid, majorGrid, axis, tickPx, gridTargetPx, labelPaint, axisWidth)
             current?.series?.forEach { item ->
                 val i = item.sourceIndex
                 val color = colors.getOrElse(i) { GraphSeriesPalette[i % GraphSeriesPalette.size] }
@@ -180,6 +230,7 @@ private fun DrawScope.drawGridAxesAndLabels(
     tickPx: Float,
     targetPx: Float,
     labelPaint: Paint,
+    axisWidth: Float = 2f,
 ) {
     if (size.width <= 1f || size.height <= 1f) return
     val xSpan = viewport.xSpan
@@ -212,8 +263,8 @@ private fun DrawScope.drawGridAxesAndLabels(
 
     val axisX = sx(0.0).coerceIn(0f, size.width)
     val axisY = sy(0.0).coerceIn(0f, size.height)
-    drawLine(axis, Offset(axisX, 0f), Offset(axisX, size.height), strokeWidth = 2f)
-    drawLine(axis, Offset(0f, axisY), Offset(size.width, axisY), strokeWidth = 2f)
+    drawLine(axis, Offset(axisX, 0f), Offset(axisX, size.height), strokeWidth = axisWidth)
+    drawLine(axis, Offset(0f, axisY), Offset(size.width, axisY), strokeWidth = axisWidth)
 
     val textSize = labelPaint.textSize
     forEachTick(viewport.xMin, viewport.xMax, xStep) { x ->

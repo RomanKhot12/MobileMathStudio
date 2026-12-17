@@ -43,7 +43,7 @@ fun blockPartsOf(cell: InputCell): List<BlockPart> = buildList {
     when (cell.kind) {
         CellKind.Formula -> add(BlockPart.Body)
         CellKind.System -> cell.equations.indices.forEach { add(BlockPart.Equation(it)) }
-        CellKind.Graph -> add(BlockPart.Body)
+        CellKind.Graph, CellKind.Image, CellKind.Note -> add(BlockPart.Body)
     }
     if (!cell.resultText.isNullOrBlank()) add(BlockPart.Result)
 }

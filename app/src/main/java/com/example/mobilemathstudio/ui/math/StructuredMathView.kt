@@ -1,5 +1,7 @@
 package com.example.mobilemathstudio.ui.math
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,6 +49,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -103,19 +105,18 @@ fun StructuredMathView(
     onHandleBounds: (start: Boolean, coords: LayoutCoordinates) -> Unit = { _, _ -> },
 ) {
     val caretColor = LocalAccentColor.current
-    var caretAlpha by remember { mutableFloatStateOf(0f) }
-    // One blink loop, and only while this view is focused — an InfiniteTransition
-    // on every formula on the canvas was relaying out the caret overlay every
-    // frame and taking the process down.
+    // The pulse is read only while drawing the caret, so a blink does not
+    // recompose the formula tree or the keyboard.
+    val caretPulse = remember { Animatable(0f) }
     LaunchedEffect(focused) {
         if (!focused) {
-            caretAlpha = 0f
+            caretPulse.snapTo(0f)
             return@LaunchedEffect
         }
         while (true) {
-            caretAlpha = 1f
+            caretPulse.snapTo(1f)
             delay(530)
-            caretAlpha = 0.08f
+            caretPulse.snapTo(0.08f)
             delay(400)
         }
     }
@@ -125,7 +126,8 @@ fun StructuredMathView(
         focused = focused,
         textColor = textColor,
         caretColor = caretColor,
-        caretAlpha = if (focused && selection == null) caretAlpha else 0f,
+        caretPulse = caretPulse,
+        caretShown = focused && selection == null,
         highlightPath = highlightPath,
         snapTint = snapTintOf(caretColor),
         onHoleClick = onHoleClick,
@@ -162,7 +164,8 @@ private class MathRenderScope(
     val focused: Boolean,
     val textColor: Color,
     val caretColor: Color,
-    val caretAlpha: Float,
+    val caretPulse: Animatable<Float, AnimationVector1D>,
+    val caretShown: Boolean,
     val highlightPath: List<Int>?,
     val snapTint: Color,
     val onHoleClick: (String) -> Unit,
@@ -220,7 +223,8 @@ private fun MathNodeView(
                 selected = scope.focused && path == scope.caret,
                 armedColor = scope.snapTint.takeIf { scope.highlightPath == path },
                 caretColor = scope.caretColor,
-                caretAlpha = if (scope.focused && path == scope.caret) scope.caretAlpha else 0f,
+                showCaret = scope.caretShown && path == scope.caret,
+                caretPulse = scope.caretPulse,
                 width = (fontSize.value * 0.58f).dp,
                 height = (fontSize.value * 0.95f).dp,
                 onClick = { scope.onHoleClick(node.id) },
@@ -247,7 +251,7 @@ private fun MathNodeView(
             ) {
                 node.children.forEachIndexed { i, child ->
                     val alignMod = when (child) {
-                        is MathNode.Fraction, is MathNode.Root ->
+                        is MathNode.Fraction ->
                             Modifier.alignBy { it.measuredHeight / 2 }
                         else -> Modifier.alignByBaseline()
                     }
@@ -333,37 +337,74 @@ private fun MathNodeView(
             } else {
                 null
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Layout(
                 modifier = inspectModifier(source, scope)
                     .wrapContentWidth(align = Alignment.Start, unbounded = true),
-            ) {
-                if (node.index != null) {
+                content = {
+                    if (node.index != null) {
+                        SlotBox(
+                            node = node.index,
+                            path = path + 0,
+                            fontSize = fontSize * 0.55f,
+                            scope = scope,
+                            modifier = Modifier
+                                .layoutId("index")
+                                .padding(bottom = (fontSize.value * 0.35f).dp),
+                        )
+                    }
+                    Box(Modifier.layoutId("radical")) {
+                        RadicalSymbol(color = scope.textColor, height = (fontSize.value * 1.15f).dp)
+                    }
                     SlotBox(
-                        node = node.index,
-                        path = path + 0,
-                        fontSize = fontSize * 0.55f,
+                        node = node.radicand,
+                        path = path + if (node.index == null) 0 else 1,
+                        fontSize = fontSize,
                         scope = scope,
-                        modifier = Modifier.padding(bottom = (fontSize.value * 0.55f).dp),
+                        modifier = Modifier
+                            .layoutId("body")
+                            .drawBehind {
+                                drawLine(
+                                    color = scope.textColor,
+                                    start = Offset(0f, 0.75.dp.toPx()),
+                                    end = Offset(size.width, 0.75.dp.toPx()),
+                                    strokeWidth = 1.5.dp.toPx(),
+                                )
+                            }
+                            .padding(start = 2.dp, end = 3.dp, top = 2.dp, bottom = 1.dp),
                     )
+                },
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val indexP = measurables.find { it.layoutId == "index" }?.measure(loose)
+                val radP = measurables.first { it.layoutId == "radical" }.measure(loose)
+                val bodyP = measurables.first { it.layoutId == "body" }.measure(loose)
+                val bodyBl = bodyP[FirstBaseline].let { line ->
+                    if (line == AlignmentLine.Unspecified) (bodyP.height * 4) / 5 else line
                 }
-                RadicalSymbol(color = scope.textColor, height = (fontSize.value * 1.15f).dp)
-                SlotBox(
-                    node = node.radicand,
-                    path = path + if (node.index == null) 0 else 1,
-                    fontSize = fontSize,
-                    scope = scope,
-                    modifier = Modifier
-                        .drawBehind {
-                            drawLine(
-                                color = scope.textColor,
-                                start = Offset(0f, 0.75.dp.toPx()),
-                                end = Offset(size.width, 0.75.dp.toPx()),
-                                strokeWidth = 1.5.dp.toPx(),
-                            )
-                        }
-                        .padding(start = 2.dp, end = 3.dp, top = 2.dp, bottom = 1.dp),
+                // Keep the radical beside the radicand. Anything that sticks
+                // above the radicand (the check, the vinculum) only adds ascent.
+                val radTop = (bodyP.height - radP.height) / 2
+                val indexTop = indexP?.let { radTop - it.height / 3 } ?: 0
+                val shift = -minOf(0, radTop, indexTop)
+                val bodyY = shift
+                val radY = radTop + shift
+                val indexY = indexTop + shift
+                val indexW = indexP?.width ?: 0
+                val width = indexW + radP.width + bodyP.width
+                val height = maxOf(
+                    bodyY + bodyP.height,
+                    radY + radP.height,
+                    if (indexP != null) indexY + indexP.height else 0,
                 )
+                layout(
+                    width,
+                    height,
+                    alignmentLines = mapOf(FirstBaseline to bodyY + bodyBl),
+                ) {
+                    indexP?.place(0, indexY)
+                    radP.place(indexW, radY)
+                    bodyP.place(indexW + radP.width, bodyY)
+                }
             }
         }
         is MathNode.Parens -> {
@@ -389,7 +430,9 @@ private fun CaretText(
 ) {
     val isVar = text.length == 1 && text[0].isLetter()
     val active = scope.focused && path == scope.caret && scope.selection == null
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    // Keyed on the slot's own metrics so leaving a superscript or fraction
+    // cannot keep drawing the caret from the nested font's layout.
+    var layout by remember(path, fontSize, text) { mutableStateOf<TextLayoutResult?>(null) }
     val selected = scope.selection?.let { range ->
         MathEditor.selectedChars(scope.document, range, path, text.length)
     }
@@ -453,8 +496,8 @@ private fun CaretText(
                 }
                 .drawWithContent {
                     drawContent()
-                    if (!active || scope.caretAlpha <= 0f) return@drawWithContent
-                    val alpha = scope.caretAlpha
+                    if (!active || !scope.caretShown) return@drawWithContent
+                    val alpha = scope.caretPulse.value
                     if (!alpha.isFinite()) return@drawWithContent
                     val rect = cursorRectOrNull(layout, scope.caretOffset, text.length)
                         ?: return@drawWithContent
@@ -550,16 +593,24 @@ private fun DashedHole(
     selected: Boolean,
     armedColor: Color?,
     caretColor: Color,
-    caretAlpha: Float,
+    caretPulse: Animatable<Float, AnimationVector1D>,
+    showCaret: Boolean,
     width: Dp,
     height: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val stroke = armedColor ?: if (selected) Color(0xFF60A5FA) else Color(0xFF9CA3AF)
+    val boxWidth = width.coerceAtLeast(10.dp)
+    val boxHeight = height.coerceAtLeast(14.dp)
     Canvas(
         modifier = modifier
-            .size(width = width.coerceAtLeast(10.dp), height = height.coerceAtLeast(14.dp))
+            // A hole has no text metrics. Without a baseline, alignByBaseline
+            // pins the box to the top of the row — the superscript band beside
+            // a power, the numerator band beside a fraction — until the next
+            // glyph replaces the hole with real text.
+            .reportSlotBaseline(boxHeight)
+            .size(width = boxWidth, height = boxHeight)
             .clickable(onClick = onClick)
             .padding(1.dp),
     ) {
@@ -571,17 +622,40 @@ private fun DashedHole(
             ),
             cornerRadius = CornerRadius(3.dp.toPx()),
         )
-        if (caretAlpha > 0f && caretAlpha.isFinite()) {
-            val barW = 2.dp.toPx()
-            val barH = size.height * 0.72f
-            if (!barW.isFinite() || !barH.isFinite()) return@Canvas
-            drawRect(
-                color = caretColor,
-                topLeft = Offset((size.width - barW) / 2f, (size.height - barH) / 2f),
-                size = Size(barW, barH),
-                alpha = caretAlpha.coerceIn(0f, 1f),
-            )
+        if (showCaret) {
+            val alpha = caretPulse.value
+            if (alpha > 0f && alpha.isFinite()) {
+                val barW = 2.dp.toPx()
+                val barH = size.height * 0.72f
+                if (!barW.isFinite() || !barH.isFinite()) return@Canvas
+                drawRect(
+                    color = caretColor,
+                    topLeft = Offset((size.width - barW) / 2f, (size.height - barH) / 2f),
+                    size = Size(barW, barH),
+                    alpha = alpha.coerceIn(0f, 1f),
+                )
+            }
         }
+    }
+}
+
+/** Where a serif baseline sits inside an empty input box (bottom of the caret bar). */
+private const val EMPTY_SLOT_BASELINE_RATIO = 0.86f
+
+/**
+ * Baseline of an empty slot, in pixels. Zero would pin the box to the top of
+ * the line, which is the superscript position next to a power.
+ */
+internal fun emptySlotBaselinePx(slotHeightPx: Int): Int {
+    if (slotHeightPx <= 0) return 0
+    return (slotHeightPx * EMPTY_SLOT_BASELINE_RATIO).toInt().coerceIn(0, slotHeightPx)
+}
+
+private fun Modifier.reportSlotBaseline(slotHeight: Dp): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val line = emptySlotBaselinePx(slotHeight.roundToPx()).coerceIn(0, placeable.height)
+    layout(placeable.width, placeable.height, mapOf(FirstBaseline to line)) {
+        placeable.place(0, 0)
     }
 }
 

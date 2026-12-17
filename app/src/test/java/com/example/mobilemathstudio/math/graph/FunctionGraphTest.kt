@@ -353,4 +353,38 @@ class FunctionGraphTest {
         assertTrue("Non-strict inequality boundary must be solid", !nonStrict.single().dashed)
         assertTrue("Non-strict inequality must shade half-plane", nonStrict.single().fillPolygons.isNotEmpty())
     }
+
+    @Test
+    fun steepCurveSpansTheWholeWindowWhenZoomedOut() {
+        val series = FunctionGraph.sample(
+            listOf("y=x^3"),
+            xMin = -60.0,
+            xMax = 60.0,
+            yMin = -60.0,
+            yMax = 60.0,
+            steps = 28,
+        )
+        val pts = series.single().points
+        assertTrue(pts.first().finite && abs(pts.first().x + 60.0) < 1e-6)
+        assertTrue(pts.last().finite && abs(pts.last().x - 60.0) < 1e-6)
+        assertTrue("a steep polynomial must not be cut into gaps", pts.none { !it.finite })
+    }
+
+    @Test
+    fun coarsePassReachesBothEdgesOfAWideOscillation() {
+        val series = FunctionGraph.sample(
+            listOf("y=sin(x)+0.15*x"),
+            xMin = -40.0,
+            xMax = 40.0,
+            yMin = -8.0,
+            yMax = 8.0,
+            steps = 32,
+            adaptive = false,
+        )
+        val finite = series.single().points.filter { it.finite }
+        assertTrue(finite.any { it.x < -38.0 })
+        assertTrue(finite.any { it.x > 38.0 })
+        val gaps = series.single().points.count { !it.finite }
+        assertEquals("coarse samples of a smooth wave must stay in one piece", 0, gaps)
+    }
 }

@@ -81,8 +81,20 @@ fun OnboardingOverlay(
                 .padding(20.dp)
                 .fillMaxWidth()
                 .background(
-                    if (dark) Color(0xF01C1C1E) else WinLightSurface.copy(alpha = 0.98f),
-                    RoundedCornerShape(16.dp),
+                    if (com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+                        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+                    ) {
+                        androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else if (dark) {
+                        Color(0xF01C1C1E)
+                    } else {
+                        WinLightSurface.copy(alpha = 0.98f)
+                    },
+                    RoundedCornerShape(
+                        if (com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+                            com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+                        ) 28.dp else 16.dp,
+                    ),
                 )
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

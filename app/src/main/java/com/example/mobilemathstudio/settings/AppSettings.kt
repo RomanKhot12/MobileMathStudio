@@ -15,6 +15,19 @@ fun AppLanguage.localeTag(): String? = when (this) {
 
 enum class ThemeMode { System, Light, Dark }
 
+/** Visual preset. Liquid Glass is the default and stays independent of Pixel. */
+enum class DesignStyle { LiquidGlass, GooglePixel }
+
+/**
+ * Pixel color recipes. [System] reads wallpaper dynamic color (Android 12+).
+ * The others are static Material You variants: Tonal Spot blue, Expressive,
+ * a mint tonal palette, and a warm neutral.
+ */
+enum class PixelPalette { System, TonalBlue, Expressive, SageMint, WarmSand }
+
+/** Number field for the CAS. Real is the default and must stay the real-only engine. */
+enum class NumberDomain { Real, Complex }
+
 enum class HistoryRetention {
     OneHour,
     OneDay,
@@ -43,4 +56,12 @@ data class AppSettings(
     val decimalPlaces: Int = DecimalDisplay.DEFAULT_PLACES,
     /** Master switch for GPU Liquid Glass shaders & hardware backdrop blur. */
     val liquidGlassEnabled: Boolean = true,
+    val designStyle: DesignStyle = DesignStyle.LiquidGlass,
+    val pixelPalette: PixelPalette = PixelPalette.System,
+    /** ℝ by default. ℂ is a separate engine branch and never changes the real solver. */
+    val numberDomain: NumberDomain = NumberDomain.Real,
+    /** Previous/next layout buttons beside the keyboard hide arrow. */
+    val showKeyboardPageKeys: Boolean = true,
+    /** Opt-in MathCAD worksheet mode (live := flow, units, vectors/matrices, notes, snap grid). */
+    val experimentalMathCad: Boolean = false,
 )

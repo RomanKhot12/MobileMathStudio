@@ -1,0 +1,128 @@
+package com.example.mobilemathstudio.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.example.mobilemathstudio.settings.APP_VERSION_NAME
+import com.example.mobilemathstudio.settings.AppSettings
+import com.example.mobilemathstudio.settings.DesignStyle
+import com.example.mobilemathstudio.settings.PixelPalette
+import com.example.mobilemathstudio.ui.keyboard.KeyRole
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PixelThemeTest {
+
+    @Test
+    fun versionIs017AndLiquidGlassStaysTheDefault() {
+        assertEquals("0.1.9", APP_VERSION_NAME)
+        val fresh = AppSettings()
+        assertEquals(DesignStyle.LiquidGlass, fresh.designStyle)
+        assertEquals(PixelPalette.System, fresh.pixelPalette)
+        assertTrue(fresh.liquidGlassEnabled)
+    }
+
+    @Test
+    fun pixelStyleDoesNotClearTheStoredGlassSwitch() {
+        val pixel = AppSettings(
+            designStyle = DesignStyle.GooglePixel,
+            pixelPalette = PixelPalette.SageMint,
+            liquidGlassEnabled = true,
+        )
+        assertEquals(DesignStyle.GooglePixel, pixel.designStyle)
+        assertEquals(PixelPalette.SageMint, pixel.pixelPalette)
+        assertTrue(pixel.liquidGlassEnabled)
+        val back = pixel.copy(designStyle = DesignStyle.LiquidGlass)
+        assertEquals(DesignStyle.LiquidGlass, back.designStyle)
+        assertTrue(back.liquidGlassEnabled)
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+    @Test
+    fun pixelSpringsMatchExpressiveSpatialAndEffects() {
+        assertEquals(0.8f, PixelMotion.SPATIAL_DAMPING)
+        assertEquals(1.0f, PixelMotion.EFFECTS_DAMPING)
+        assertTrue(PixelMotion.spatialStiffness < PixelMotion.effectsStiffness)
+        assertTrue(PixelMotion.spatial<Float>(enabled = true) != PixelMotion.spatial<Float>(enabled = false))
+    }
+
+    @Test
+    fun pixelTypeUsesTabularFiguresAndTighterDisplayTracking() {
+        val display = PixelTypography.displayLarge
+        val body = PixelTypography.bodyLarge
+        assertEquals("tnum", display.fontFeatureSettings)
+        assertEquals("tnum", PixelTypography.labelLarge.fontFeatureSettings)
+        assertTrue(display.letterSpacing.value < 0f)
+        assertTrue(display.fontWeight!!.weight > body.fontWeight!!.weight)
+    }
+
+    @Test
+    fun darkPixelSurfacesAreGraphiteAndStepped() {
+        PixelPalette.entries.filter { it != PixelPalette.System }.forEach { palette ->
+            val dark = PixelColors.staticScheme(palette, dark = true)
+            assertTrue(dark.surface.luminance() > 0.003f)
+            assertTrue(dark.surface.luminance() < 0.2f)
+            assertNotEquals(Color.Black, dark.surface)
+            assertTrue(dark.surfaceContainerLowest.luminance() <= dark.surface.luminance() + 0.02f)
+            assertTrue(dark.surface.luminance() <= dark.surfaceContainerHigh.luminance() + 0.01f)
+            assertTrue(dark.surfaceContainerHigh.luminance() <= dark.surfaceContainerHighest.luminance() + 0.01f)
+        }
+    }
+
+    @Test
+    fun pixelKeyGroupsUseDistinctMaterialRoles() {
+        val scheme = PixelColors.staticScheme(PixelPalette.TonalBlue, dark = false)
+        val digit = pixelKeyFill(pixelKeyGroup(KeyRole.Digit, "7"), scheme)
+        val operator = pixelKeyFill(pixelKeyGroup(KeyRole.Operator, "+"), scheme)
+        val science = pixelKeyFill(pixelKeyGroup(KeyRole.Function, "sin"), scheme)
+        val parens = pixelKeyFill(pixelKeyGroup(KeyRole.Operator, "("), scheme)
+        val confirm = pixelKeyFill(pixelKeyGroup(KeyRole.Confirm, "✓"), scheme)
+        assertEquals(scheme.surfaceContainerLow, digit)
+        assertEquals(scheme.secondaryContainer, operator)
+        assertEquals(scheme.tertiaryContainer, science)
+        assertEquals(scheme.tertiaryContainer, parens)
+        assertEquals(scheme.primary, confirm)
+        assertNotEquals(digit, operator)
+        assertNotEquals(operator, science)
+        assertEquals(scheme.onPrimary, pixelKeyInk(PixelKeyGroup.Confirm, scheme))
+    }
+
+    @Test
+    fun pixelGraphChromeFollowsTheActiveScheme() {
+        val light = PixelColors.staticScheme(PixelPalette.SageMint, dark = false)
+        val lightChrome = pixelGraphChrome(light, dark = false)
+        assertEquals(PixelColors.insetFill(light.primary, dark = false), lightChrome.background)
+        assertEquals(light.onSurfaceVariant, lightChrome.axis)
+        assertTrue(lightChrome.background.luminance() < light.surface.luminance())
+
+        val dark = PixelColors.staticScheme(PixelPalette.SageMint, dark = true)
+        val darkChrome = pixelGraphChrome(dark, dark = true)
+        assertEquals(PixelColors.insetFill(dark.primary, dark = true), darkChrome.background)
+        assertTrue(darkChrome.background.luminance() < lightChrome.background.luminance())
+
+        val series = pixelGraphPalette(light)
+        assertEquals(light.primary, series[0])
+        assertEquals(light.tertiary, series[1])
+        assertEquals(light.secondary, series[2])
+        assertTrue(series.distinct().size >= 4)
+    }
+
+    @Test
+    fun insetFillsLeanAwayFromTheAccentAndStayDarkerThanTheCanvas() {
+        val sage = PixelColors.staticScheme(PixelPalette.SageMint, dark = true)
+        val sageInset = PixelColors.insetFill(sage.primary, dark = true)
+        assertTrue(sageInset.red > sageInset.green)
+        assertTrue(sageInset.luminance() < sage.surface.luminance())
+
+        val blue = PixelColors.staticScheme(PixelPalette.TonalBlue, dark = true)
+        val blueInset = PixelColors.insetFill(blue.primary, dark = true)
+        assertTrue(blueInset.green > blueInset.blue)
+        assertTrue(blueInset.green > blueInset.red)
+
+        val sand = PixelColors.staticScheme(PixelPalette.WarmSand, dark = false)
+        val sandInset = PixelColors.insetFill(sand.primary, dark = false)
+        assertTrue(sandInset.blue > sandInset.red)
+        assertTrue(sandInset.luminance() < sand.surface.luminance())
+    }
+}

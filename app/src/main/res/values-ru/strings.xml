@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Mobile Math Studio</string>
+    <string name="app_name">Mobile Math Canvas</string>
 
     <string name="cd_copy_latex">Копировать LaTeX</string>
     <string name="cd_paste_latex">Вставить LaTeX</string>
@@ -38,6 +38,18 @@
     <string name="settings_title">Настройки</string>
     <string name="settings_subtitle">Оформление, язык и производительность</string>
     <string name="settings_appearance">Оформление</string>
+    <string name="settings_design_style">Стиль интерфейса</string>
+    <string name="design_liquid_glass">Liquid Glass</string>
+    <string name="design_pixel">Google Pixel</string>
+    <string name="settings_pixel_palette">Палитра Pixel</string>
+    <string name="palette_system">Системная</string>
+    <string name="palette_tonal_blue">Фирменная синяя</string>
+    <string name="palette_expressive">Контрастная</string>
+    <string name="palette_sage">Мятная</string>
+    <string name="palette_sand">Тёплая</string>
+    <string name="settings_pixel_glass_off">В стиле Google Pixel шейдеры жидкого стекла выключены.</string>
+    <string name="settings_about">О приложении</string>
+    <string name="settings_version">Версия %1$s</string>
     <string name="settings_theme">Тема</string>
     <string name="theme_system">Как в системе</string>
     <string name="theme_light">Светлая</string>
@@ -55,6 +67,9 @@
     <string name="settings_support_hint">Вопросы и обратная связь</string>
 
     <string name="settings_performance">Режим производительности</string>
+    <string name="settings_fps">FPS</string>
+    <string name="settings_keyboard_page_keys">Кнопки смены раскладки</string>
+    <string name="settings_keyboard_page_keys_hint">Предыдущая и следующая раскладка рядом со стрелкой сворачивания</string>
     <string name="settings_performance_status">FPS %1$s · %2$s %3$s</string>
     <string name="settings_auto_downgraded">(авто)</string>
     <string name="settings_liquid_glass">Эффект жидкого стекла</string>
@@ -131,6 +146,12 @@
     <string name="cd_undo">Отменить</string>
     <string name="cd_redo">Вернуть</string>
     <string name="cd_clear_canvas">Очистить всё полотно</string>
+    <string name="cd_keyboard_layer">Сменить раскладку клавиатуры</string>
+    <string name="cd_keyboard_layer_prev">Предыдущая раскладка</string>
+    <string name="cd_keyboard_layer_next">Следующая раскладка</string>
+    <string name="keyboard_layer_main">Основная</string>
+    <string name="keyboard_layer_functions">Функции и константы</string>
+    <string name="keyboard_layer_letters">Буквы</string>
     <string name="clear_canvas_title">Очистить всё полотно?</string>
     <string name="clear_canvas_confirm">Очистить</string>
     <string name="long_number_close">Закрыть</string>
@@ -152,4 +173,29 @@
     <string name="graph_remove_body">«%1$s» будет убрана с этого графика. Формула на холсте останется.</string>
     <string name="graph_remove_confirm">Да</string>
     <string name="graph_delete_title">Удалить график?</string>
+    <string name="graph_fullscreen">График на весь экран</string>
+    <string name="graph_delete_action">Удалить график</string>
+
+    <string name="cd_insert_image">Вставить картинку</string>
+    <string name="image_delete">Удалить картинку</string>
+    <string name="image_reset_size">Сбросить размер</string>
+    <string name="image_load_error">Изображение недоступно</string>
+    <string name="image_resize_handle">Изменить размер</string>
+
+    <string name="settings_experimental">Экспериментальные функции</string>
+    <string name="settings_mathcad_mode">Экспериментальный режим (MathCAD)</string>
+    <string name="settings_mathcad_hint">Присваивание :=, автопересчёт сверху вниз, единицы измерения, матрицы, текстовые заметки и сетка</string>
+    <string name="mathcad_assign">:=</string>
+    <string name="mathcad_note">Заметка</string>
+    <string name="mathcad_snap_grid">Сетка</string>
+    <string name="mathcad_vars">Переменные (%1$d)</string>
+    <string name="mathcad_vars_title">Определения листа</string>
+    <string name="mathcad_vars_empty">Задайте переменные или функции через := (например, a := 5, f(x) := x^2 + a)</string>
+    <string name="mathcad_note_edit_title">Текстовый блок</string>
+    <string name="mathcad_note_placeholder">Заголовок или инженерный комментарий…</string>
+    <string name="mathcad_note_heading_toggle">Стиль заголовка</string>
+    <string name="mathcad_note_default">Заметка</string>
+    <string name="mathcad_edit_note">Редактировать заметку</string>
+    <string name="mathcad_delete_note">Удалить заметку</string>
+    <string name="mathcad_live_badge">Live</string>
 </resources>

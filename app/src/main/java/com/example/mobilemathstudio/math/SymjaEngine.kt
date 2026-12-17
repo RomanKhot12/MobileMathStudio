@@ -479,7 +479,8 @@ object SymjaEngine {
     private fun shownRoot(expr: IExpr): String {
         val printed = pretty(expr)
         if ('.' !in printed) return shownValue(expr)
-        val rational = runCatching { eval().evaluate("Together(Rationalize($expr))") }.getOrNull()
+        val rational = runCatching { eval().evaluate("Together(Rationalize($expr, 0))") }.getOrNull()
+            ?: runCatching { eval().evaluate("Together(Rationalize($expr))") }.getOrNull()
         if (rational != null) {
             val better = shownValue(rational)
             if ('.' !in better) return better
@@ -796,9 +797,10 @@ object SymjaEngine {
         val source = raw.trim()
         if (source.isBlank()) return SolveOutcome.Error("Empty expression", 0, 0)
         val prepared = prepareUserInput(source)
-        val symja = toSymjaInput(prepared)
+        val exactPrepared = if ('=' in prepared) CasSolver.rationalizeDecimalLiterals(prepared) else prepared
+        val symja = toSymjaInput(exactPrepared)
         val e = eval()
-        if ('=' !in prepared) {
+        if ('=' !in exactPrepared) {
             val value = runCatching { e.evaluate("Simplify(Expand($symja))") }.getOrNull()
                 ?: runCatching { e.evaluate(symja) }.getOrNull()
                 ?: return SolveOutcome.Error("Cannot evaluate")
@@ -806,9 +808,11 @@ object SymjaEngine {
             val decimal = complexDecimal(value)
             return SolveOutcome.Value(exact = exact, decimal = decimal, latex = exact)
         }
-        val variable = MathEngine.collectUnknowns(prepared).singleOrNull() ?: "x"
+        val variable = MathEngine.collectUnknowns(exactPrepared).singleOrNull() ?: "x"
         // Exact Solve / Reduce first. N() is only the decimal column, never the answer.
-        val solved = runCatching { e.evaluate("Solve($symja, $variable)") }.getOrNull()
+        val solved = runCatching { e.evaluate("Solve(Rationalize($symja, 0), $variable)") }.getOrNull()
+            ?.takeIf { extractSolutions(it).isNotEmpty() }
+            ?: runCatching { e.evaluate("Solve($symja, $variable)") }.getOrNull()
         var roots = extractSolutions(solved)
         if (roots.isEmpty()) {
             val reduced = runCatching { e.evaluate("Reduce($symja, $variable)") }.getOrNull()

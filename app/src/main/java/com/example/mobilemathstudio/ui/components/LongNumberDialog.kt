@@ -84,10 +84,13 @@ fun LongNumberDialog(
 ) {
     val dark = LocalIsDarkTheme.current
     val accent = LocalAccentColor.current
-    val surface = if (dark) WinSurfaceElevated else WinLightSurface
-    val primary = if (dark) WinTextPrimary else WinLightTextPrimary
-    val secondary = if (dark) WinTextSecondary else WinLightTextSecondary
-    val muted = if (dark) WinTextMuted else WinLightTextMuted
+    val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val surface = if (pixel) scheme.surfaceContainerHigh else if (dark) WinSurfaceElevated else WinLightSurface
+    val primary = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val secondary = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextSecondary else WinLightTextSecondary
+    val muted = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextMuted else WinLightTextMuted
 
     val scroll = rememberScrollState()
     var wanted by remember(source) { mutableIntStateOf(CHUNK) }
@@ -167,7 +170,7 @@ fun LongNumberDialog(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp)
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(RoundedCornerShape(if (pixel) 28.dp else 18.dp))
                                 .background(surface)
                         },
                     )

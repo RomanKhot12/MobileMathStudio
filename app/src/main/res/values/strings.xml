@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Mobile Math Studio</string>
+    <string name="app_name">Mobile Math Canvas</string>
 
     <string name="cd_copy_latex">Copy LaTeX</string>
     <string name="cd_paste_latex">Paste LaTeX</string>
@@ -38,6 +38,18 @@
     <string name="settings_title">Settings</string>
     <string name="settings_subtitle">Appearance, language, and performance</string>
     <string name="settings_appearance">Appearance</string>
+    <string name="settings_design_style">Interface style</string>
+    <string name="design_liquid_glass">Liquid Glass</string>
+    <string name="design_pixel">Google Pixel</string>
+    <string name="settings_pixel_palette">Pixel palette</string>
+    <string name="palette_system">System</string>
+    <string name="palette_tonal_blue">Tonal blue</string>
+    <string name="palette_expressive">Expressive</string>
+    <string name="palette_sage">Sage</string>
+    <string name="palette_sand">Warm sand</string>
+    <string name="settings_pixel_glass_off">Liquid Glass shaders are off in the Google Pixel style.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_theme">Theme</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
@@ -56,6 +68,9 @@
     <string name="settings_support_email" translatable="false">khoteenkovr@gmail.com</string>
 
     <string name="settings_performance">Performance mode</string>
+    <string name="settings_fps">FPS</string>
+    <string name="settings_keyboard_page_keys">Keyboard page buttons</string>
+    <string name="settings_keyboard_page_keys_hint">Previous and next layout, beside the hide arrow</string>
     <string name="settings_performance_status">FPS %1$s · %2$s %3$s</string>
     <string name="settings_auto_downgraded">(auto)</string>
     <string name="settings_liquid_glass">Liquid Glass effect</string>
@@ -132,6 +147,12 @@
     <string name="cd_undo">Undo</string>
     <string name="cd_redo">Redo</string>
     <string name="cd_clear_canvas">Clear entire canvas</string>
+    <string name="cd_keyboard_layer">Switch keyboard layout</string>
+    <string name="cd_keyboard_layer_prev">Previous keyboard layout</string>
+    <string name="cd_keyboard_layer_next">Next keyboard layout</string>
+    <string name="keyboard_layer_main">Main</string>
+    <string name="keyboard_layer_functions">Functions and constants</string>
+    <string name="keyboard_layer_letters">Letters</string>
     <string name="clear_canvas_title">Clear the entire canvas?</string>
     <string name="clear_canvas_confirm">Clear</string>
     <string name="long_number_close">Close</string>
@@ -153,4 +174,29 @@
     <string name="graph_remove_body">“%1$s” will be dropped from this plot. The formula on the canvas stays.</string>
     <string name="graph_remove_confirm">Yes</string>
     <string name="graph_delete_title">Delete graph?</string>
+    <string name="graph_fullscreen">Fullscreen graph</string>
+    <string name="graph_delete_action">Delete graph</string>
+
+    <string name="cd_insert_image">Insert image</string>
+    <string name="image_delete">Delete image</string>
+    <string name="image_reset_size">Reset size</string>
+    <string name="image_load_error">Image unavailable</string>
+    <string name="image_resize_handle">Resize image</string>
+
+    <string name="settings_experimental">Experimental</string>
+    <string name="settings_mathcad_mode">Experimental mode (MathCAD)</string>
+    <string name="settings_mathcad_hint">Live := definitions, top-to-bottom recalc, units, vectors/matrices, text notes, and snap-to-grid</string>
+    <string name="mathcad_assign">:=</string>
+    <string name="mathcad_note">Note</string>
+    <string name="mathcad_snap_grid">Grid</string>
+    <string name="mathcad_vars">Vars (%1$d)</string>
+    <string name="mathcad_vars_title">Sheet definitions</string>
+    <string name="mathcad_vars_empty">Assign variables or functions with := (e.g. a := 5, f(x) := x^2 + a)</string>
+    <string name="mathcad_note_edit_title">Text block</string>
+    <string name="mathcad_note_placeholder">Heading or engineering note…</string>
+    <string name="mathcad_note_heading_toggle">Heading style</string>
+    <string name="mathcad_note_default">Note</string>
+    <string name="mathcad_edit_note">Edit note</string>
+    <string name="mathcad_delete_note">Delete note</string>
+    <string name="mathcad_live_badge">Live</string>
 </resources>

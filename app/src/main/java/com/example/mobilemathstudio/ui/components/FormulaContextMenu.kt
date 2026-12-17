@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -44,13 +45,17 @@ fun SelectionActionBar(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
-    val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
-    val tint = if (dark) WinTextPrimary else WinLightTextPrimary
+    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val shape = RoundedCornerShape(if (pixel) 24.dp else 12.dp)
     Row(
         modifier = modifier
-            .background(bg, RoundedCornerShape(12.dp))
-            .border(1.dp, border, RoundedCornerShape(12.dp))
+            .background(bg, shape)
+            .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -75,14 +80,26 @@ fun FormulaContextMenu(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
-    val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
-    val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
-    val tint = if (dark) WinTextPrimary else WinLightTextPrimary
-    val danger = if (dark) WinDanger else WinLightDanger
+    val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val border = if (pixel) scheme.outlineVariant else if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
+    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
+    val menuShape = if (pixel) RoundedCornerShape(24.dp) else RoundedCornerShape(12.dp)
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (pixel) 0.92f else 1f) }
+    val motionOn = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
+    androidx.compose.runtime.LaunchedEffect(pixel, motionOn) {
+        if (pixel) pop.animateTo(1f, com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motionOn))
+    }
     Row(
         modifier = modifier
-            .background(bg, RoundedCornerShape(12.dp))
-            .border(1.dp, border, RoundedCornerShape(12.dp))
+            .then(
+                if (pixel) Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value } else Modifier,
+            )
+            .background(bg, menuShape)
+            .then(if (pixel) Modifier else Modifier.border(1.dp, border, menuShape))
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -138,14 +155,24 @@ fun SystemContextMenu(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
-    val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
+        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
-    val tint = if (dark) WinTextPrimary else WinLightTextPrimary
-    val danger = if (dark) WinDanger else WinLightDanger
+    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
+    val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
+    val shape = RoundedCornerShape(if (pixel) 24.dp else 12.dp)
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (pixel) 0.92f else 1f) }
+    val motionOn = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
+    androidx.compose.runtime.LaunchedEffect(pixel, motionOn) {
+        if (pixel) pop.animateTo(1f, com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motionOn))
+    }
     Row(
         modifier = modifier
-            .background(bg, RoundedCornerShape(12.dp))
-            .border(1.dp, border, RoundedCornerShape(12.dp))
+            .then(if (pixel) Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value } else Modifier)
+            .background(bg, shape)
+            .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,

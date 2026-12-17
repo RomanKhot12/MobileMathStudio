@@ -1,4 +1,4 @@
-# Mobile Math Studio
+# Mobile Math Canvas
 
 An Android mathematical workspace with an infinite 2D formula canvas, built-in symbolic CAS solver, interactive graphing engine, custom AGSL Liquid Glass UI, and A4 PDF/image export.
 
@@ -53,7 +53,7 @@ On Windows PowerShell, use `.\gradlew.bat` instead of `./gradlew`.
 
 ## Русский
 
-**Mobile Math Studio** — Android-приложение для работы с математикой на бесконечном 2D-холсте со встроенным символьным решателем (CAS), интерактивным графическим движком, кастомными AGSL-шейдерами «жидкого стекла» и экспортом в PDF/PNG/JPG.
+**Mobile Math Canvas** — Android-приложение для работы с математикой на бесконечном 2D-холсте со встроенным символьным решателем (CAS), интерактивным графическим движком, кастомными AGSL-шейдерами «жидкого стекла» и экспортом в PDF/PNG/JPG.
 
 ### Основные возможности
 

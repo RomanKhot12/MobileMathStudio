@@ -5,8 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -16,8 +19,10 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobilemathstudio.CrashGuard
+import com.example.mobilemathstudio.math.AnswerBrace
 import com.example.mobilemathstudio.math.AnswerLine
 import com.example.mobilemathstudio.math.AnswerMath
+import com.example.mobilemathstudio.math.AnswerPresentation
 import com.example.mobilemathstudio.math.expr.MathDocument
 import com.example.mobilemathstudio.settings.AnswerLayout
 
@@ -37,50 +42,88 @@ fun AnswerView(
     onInspect: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val lines = AnswerMath.split(result)
-    if (lines.isEmpty()) return
+    val presentation = AnswerMath.present(result)
+    if (presentation.blocks.isEmpty()) return
     val exactLines = exact?.let { AnswerMath.split(it) }.orEmpty()
     val useMixed = mixed && layout == AnswerLayout.Column
+    val braced = presentation.outer != AnswerBrace.None || presentation.blocks.any { it.brace != AnswerBrace.None }
 
-    when (layout) {
-        AnswerLayout.Column -> {
-            Column(
-                modifier = modifier,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                lines.forEachIndexed { index, line ->
-                    AnswerLineView(
-                        line = line,
-                        mixed = useMixed,
+    if (braced || layout == AnswerLayout.Column) {
+        BracedAnswer(
+            presentation = presentation,
+            mixed = useMixed,
+            color = color,
+            fontSize = fontSize,
+            exactLines = exactLines,
+            onInspect = onInspect,
+            modifier = modifier,
+        )
+        return
+    }
+
+    val lines = presentation.blocks.flatMap { it.lines }
+    // No horizontalScroll: canvas cells are measured with unbounded width,
+    // where a scroll container throws. FlowRow stays on one line there and
+    // wraps on bounded surfaces such as the export page.
+    FlowRow(
+        modifier = modifier,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        lines.forEachIndexed { index, line ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AnswerLineView(
+                    line = line,
+                    mixed = false,
+                    color = color,
+                    fontSize = fontSize,
+                    inspect = inspectOf(line, exactLines.getOrNull(index), onInspect),
+                )
+                if (index < lines.lastIndex) {
+                    Text(
+                        text = ", ",
                         color = color,
                         fontSize = fontSize,
-                        inspect = inspectOf(line, exactLines.getOrNull(index), onInspect),
                     )
                 }
             }
         }
-        AnswerLayout.Inline -> {
-            // No horizontalScroll: canvas cells are measured with unbounded width,
-            // where a scroll container throws. FlowRow stays on one line there and
-            // wraps on bounded surfaces such as the export page.
-            FlowRow(
-                modifier = modifier,
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                lines.forEachIndexed { index, line ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AnswerLineView(
-                            line = line,
-                            mixed = false,
-                            color = color,
-                            fontSize = fontSize,
-                            inspect = inspectOf(line, exactLines.getOrNull(index), onInspect),
-                        )
-                        if (index < lines.lastIndex) {
-                            Text(
-                                text = ", ",
+    }
+}
+
+@Composable
+private fun BracedAnswer(
+    presentation: AnswerPresentation,
+    mixed: Boolean,
+    color: Color,
+    fontSize: TextUnit,
+    exactLines: List<AnswerLine>,
+    onInspect: ((String) -> Unit)?,
+    modifier: Modifier,
+) {
+    var index = 0
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            presentation.blocks.forEach { block ->
+                Row(
+                    modifier = Modifier.height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (block.brace == AnswerBrace.System) {
+                        BraceMark(lines = block.lines.size.coerceAtLeast(1))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        block.lines.forEach { line ->
+                            val at = index
+                            index += 1
+                            AnswerLineView(
+                                line = line,
+                                mixed = mixed,
                                 color = color,
                                 fontSize = fontSize,
+                                inspect = inspectOf(line, exactLines.getOrNull(at), onInspect),
                             )
                         }
                     }
@@ -88,6 +131,17 @@ fun AnswerView(
             }
         }
     }
+}
+
+@Composable
+private fun BraceMark(lines: Int) {
+    val scheme = MaterialTheme.colorScheme
+    val ink = scheme.tertiary
+    MathBrace(
+        color = ink,
+        lines = lines,
+        modifier = Modifier.padding(end = 2.dp),
+    )
 }
 
 @Composable

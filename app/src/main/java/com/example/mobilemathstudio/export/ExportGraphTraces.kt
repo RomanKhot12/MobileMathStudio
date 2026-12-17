@@ -29,7 +29,7 @@ fun resolveExportGraphTraces(
             documents = when (src.kind) {
                 CellKind.Formula -> listOf(src.document)
                 CellKind.System -> src.equations
-                CellKind.Graph -> emptyList()
+                CellKind.Graph, CellKind.Image, CellKind.Note -> emptyList()
             },
         )
     }

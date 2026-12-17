@@ -18,8 +18,10 @@ import com.example.mobilemathstudio.math.CasWorker
 import com.example.mobilemathstudio.math.LatexCodec
 import com.example.mobilemathstudio.math.LatexImporter
 import com.example.mobilemathstudio.math.MathEngine
+import com.example.mobilemathstudio.settings.NumberDomain
 import com.example.mobilemathstudio.math.SolveOutcome
 import com.example.mobilemathstudio.math.SymjaEngine
+import com.example.mobilemathstudio.math.worksheet.WorksheetEngine
 import com.example.mobilemathstudio.math.expr.MathDocument
 import com.example.mobilemathstudio.math.expr.MathEditor
 import com.example.mobilemathstudio.math.expr.MathRange
@@ -30,11 +32,22 @@ import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
 
-enum class CellKind { Formula, System, Graph }
+enum class CellKind { Formula, System, Graph, Image, Note }
 
 data class GraphState(
     val linkedCellIds: List<String> = emptyList(),
     val viewport: GraphViewport = GraphViewport(),
+)
+
+data class ImageState(
+    val uri: String,
+    val widthDp: Float = 240f,
+    val aspectRatio: Float = 1.333f,
+)
+
+data class NoteState(
+    val text: String = "",
+    val isHeading: Boolean = false,
 )
 
 data class InputCell(
@@ -47,6 +60,10 @@ data class InputCell(
     val activeEquationIndex: Int = 0,
     /** Used when [kind] == [CellKind.Graph]. */
     val graph: GraphState? = null,
+    /** Used when [kind] == [CellKind.Image]. */
+    val image: ImageState? = null,
+    /** Used when [kind] == [CellKind.Note] (Experimental MathCAD mode). */
+    val note: NoteState? = null,
     /** Per-formula pinch zoom, independent of the canvas zoom. */
     val scale: Float = 1f,
     val selected: Boolean = false,
@@ -58,11 +75,14 @@ data class InputCell(
     val errorEnd: Int? = null,
     val errorMessage: String? = null,
 ) {
+    val usesMathKeyboard: Boolean
+        get() = kind == CellKind.Formula || kind == CellKind.System
+
     val activeDocument: MathDocument
         get() = when (kind) {
             CellKind.Formula -> document
             CellKind.System -> equations.getOrElse(activeEquationIndex) { MathDocument.empty() }
-            CellKind.Graph -> MathDocument.empty()
+            CellKind.Graph, CellKind.Image, CellKind.Note -> MathDocument.empty()
         }
 
     val text: String
@@ -70,6 +90,8 @@ data class InputCell(
             CellKind.Formula -> document.toLinear()
             CellKind.System -> equations.joinToString("\n") { it.toLinear() }
             CellKind.Graph -> "Graph"
+            CellKind.Image -> image?.uri.orEmpty()
+            CellKind.Note -> note?.text.orEmpty()
         }
 
     val filledEquationCount: Int
@@ -77,14 +99,14 @@ data class InputCell(
 
     val resultText: String?
         get() = when {
-            kind == CellKind.Graph -> null
+            !usesMathKeyboard -> null
             resultExact == null -> null
             showDecimal && !resultDecimal.isNullOrBlank() -> resultDecimal
             else -> resultExact
         }
 
     val canToggleExactDecimal: Boolean
-        get() = kind != CellKind.Graph &&
+        get() = usesMathKeyboard &&
             !resultExact.isNullOrBlank() &&
             !resultDecimal.isNullOrBlank() &&
             resultExact != resultDecimal
@@ -99,12 +121,14 @@ data class InputCell(
         CellKind.Formula -> document.toLinear()
         CellKind.System -> equations.joinToString("\n") { it.toLinear() }
         CellKind.Graph -> graph?.linkedCellIds?.joinToString(", ").orEmpty()
+        CellKind.Image -> image?.uri.orEmpty()
+        CellKind.Note -> note?.text.orEmpty()
     }
 
     fun plotExpressions(): List<String> = when (kind) {
         CellKind.Formula -> listOfNotNull(document.toLinear().takeIf { it.isNotBlank() })
         CellKind.System -> equations.map { it.toLinear() }.filter { it.isNotBlank() }
-        CellKind.Graph -> emptyList()
+        CellKind.Graph, CellKind.Image, CellKind.Note -> emptyList()
     }
 }
 
@@ -153,7 +177,21 @@ class TypeCanvasState {
         get() = cells.firstOrNull { it.id == focusedId }
 
     val isKeyboardVisible: Boolean
-        get() = focusedId != null && !keyboardCollapsed && focusedCell?.kind != CellKind.Graph
+        get() = focusedId != null && !keyboardCollapsed && focusedCell?.usesMathKeyboard == true
+
+    /** Experimental MathCAD mode flag; when false the main workflow is untouched. */
+    var mathCadMode by mutableStateOf(false)
+
+    /** Snap cell drops to a 24px world grid (only used when [mathCadMode] is on). */
+    var snapToGrid by mutableStateOf(false)
+
+    /** Active `:=` variable/function definitions on the sheet in MathCAD mode. */
+    var worksheetDefinitions by mutableStateOf<List<WorksheetEngine.Definition>>(emptyList())
+        private set
+
+    /** Resolved graph expressions per cell id in MathCAD mode (live variable binding). */
+    var worksheetGraphExprs by mutableStateOf<Map<String, List<String>>>(emptyMap())
+        private set
 
     val hasFocus: Boolean
         get() = focusedId != null
@@ -298,9 +336,94 @@ class TypeCanvasState {
         commitEdit {
             cells = cells + cell
             focusedId = cell.id
-            keyboardCollapsed = kind == CellKind.Graph
+            keyboardCollapsed = !cell.usesMathKeyboard
         }
         return cell.id
+    }
+
+    /** Inserts a user-selected photo or problem screenshot onto the canvas. */
+    suspend fun createImageCell(uri: String, aspectRatio: Float = 1.333f): String {
+        dismissMenu()
+        dismissAllSystemMenus()
+        settleFocused()
+        val safeRatio = aspectRatio.takeIf { it.isFinite() && it in 0.25f..4f } ?: 1.333f
+        val need = Size(260f, (260f / safeRatio).coerceIn(100f, 360f))
+        val spot = maybeSnap(freeSpotFor(need))
+        glideTo(spot, need)
+        val cell = InputCell(
+            position = spot,
+            kind = CellKind.Image,
+            image = ImageState(uri = uri, widthDp = 240f, aspectRatio = safeRatio),
+        )
+        commitEdit {
+            cells = cells + cell
+            focusedId = cell.id
+            keyboardCollapsed = true
+        }
+        return cell.id
+    }
+
+    fun resizeImageBy(id: String, deltaWidthDp: Float) {
+        if (!deltaWidthDp.isFinite()) return
+        cells = cells.map { cell ->
+            if (cell.id != id || cell.kind != CellKind.Image) cell
+            else {
+                val img = cell.image ?: return@map cell
+                val nextW = (img.widthDp + deltaWidthDp).coerceIn(96f, 560f)
+                cell.copy(image = img.copy(widthDp = nextW))
+            }
+        }
+    }
+
+    fun resetImageSize(id: String) {
+        commitEdit {
+            cells = cells.map { cell ->
+                if (cell.id != id || cell.kind != CellKind.Image) cell
+                else {
+                    val img = cell.image ?: return@map cell
+                    cell.copy(image = img.copy(widthDp = 240f), scale = 1f)
+                }
+            }
+        }
+    }
+
+    /** Inserts an engineering note or heading block (Experimental MathCAD mode). */
+    suspend fun createNoteCell(text: String, isHeading: Boolean = false): String {
+        dismissMenu()
+        dismissAllSystemMenus()
+        settleFocused()
+        val need = Size(220f, 64f)
+        val spot = maybeSnap(freeSpotFor(need))
+        glideTo(spot, need)
+        val cell = InputCell(
+            position = spot,
+            kind = CellKind.Note,
+            note = NoteState(text = text, isHeading = isHeading),
+        )
+        commitEdit {
+            cells = cells + cell
+            focusedId = cell.id
+            keyboardCollapsed = true
+        }
+        return cell.id
+    }
+
+    fun updateNote(id: String, text: String, isHeading: Boolean) {
+        commitEdit {
+            cells = cells.map { cell ->
+                if (cell.id != id || cell.kind != CellKind.Note) cell
+                else cell.copy(note = NoteState(text = text, isHeading = isHeading))
+            }
+        }
+    }
+
+    private fun maybeSnap(pos: Offset): Offset {
+        if (!mathCadMode || !snapToGrid) return pos.sanitized()
+        val step = 24f
+        return Offset(
+            kotlin.math.round(pos.x / step) * step,
+            kotlin.math.round(pos.y / step) * step,
+        ).sanitized()
     }
 
     /** Renders raw LaTeX into a new structured formula (or a system for `cases`). */
@@ -374,7 +497,7 @@ class TypeCanvasState {
         if (cells.any { it.id == id }) {
             if (focusedId != id) clearSelection()
             focusedId = id
-            keyboardCollapsed = cells.firstOrNull { it.id == id }?.kind == CellKind.Graph
+            keyboardCollapsed = cells.firstOrNull { it.id == id }?.usesMathKeyboard != true
             clearCellError(id)
             dismissSystemMenusExcept(id)
         }
@@ -618,6 +741,7 @@ class TypeCanvasState {
     }
 
     fun showMenu(id: String, slot: SlotRef? = null) {
+        if (focusedId != null && focusedId != id) settleFocused()
         menuCellId = id
         menuSlot = slot?.takeIf { it.cellId == id }
         focusedId = id
@@ -702,6 +826,19 @@ class TypeCanvasState {
         }
     }
 
+    /** Fullscreen plot: one unit on X is the same pixel length as one unit on Y. */
+    fun fitGraphIsometric(id: String, widthPx: Float, heightPx: Float) {
+        if (widthPx <= 1f || heightPx <= 1f) return
+        cells = cells.map { cell ->
+            if (cell.id != id || cell.kind != CellKind.Graph) cell
+            else {
+                val g = cell.graph ?: GraphState()
+                if (g.viewport.isOneToOne(widthPx, heightPx)) cell
+                else cell.copy(graph = g.copy(viewport = g.viewport.isometric(widthPx, heightPx)))
+            }
+        }
+    }
+
     fun zoomGraph(id: String, factor: Float, pivotX: Double, pivotY: Double) {
         if (!factor.isFinite() || factor <= 0f) return
         cells = cells.map { cell ->
@@ -722,7 +859,11 @@ class TypeCanvasState {
         val ids = graph.graph?.linkedCellIds.orEmpty()
         return ids.mapNotNull { id ->
             val src = cells.firstOrNull { it.id == id } ?: return@mapNotNull null
-            val labels = src.plotExpressions()
+            val labels = if (mathCadMode) {
+                worksheetGraphExprs[id]?.takeIf { it.isNotEmpty() } ?: src.plotExpressions()
+            } else {
+                src.plotExpressions()
+            }
             if (labels.isEmpty()) return@mapNotNull null
             id to labels.joinToString("\n")
         }
@@ -735,6 +876,7 @@ class TypeCanvasState {
     }
 
     fun beginDrag(id: String) {
+        if (focusedId != null && focusedId != id) settleFocused()
         draggingCellId = id
         dropTarget = null
         graphDropId = null
@@ -771,15 +913,22 @@ class TypeCanvasState {
             addGraphSource(graphTarget, source)
             return true
         }
-        if (source == null || target == null) return false
-        return insertCellIntoSlot(source, target)
+        if (source != null && target != null) {
+            return insertCellIntoSlot(source, target)
+        }
+        if (source != null && mathCadMode && snapToGrid) {
+            cells = cells.map { cell ->
+                if (cell.id == source) cell.copy(position = maybeSnap(cell.position)) else cell
+            }
+        }
+        return false
     }
 
     fun canLinkToGraph(sourceId: String, graphId: String): Boolean {
         if (sourceId == graphId) return false
         val source = cells.firstOrNull { it.id == sourceId } ?: return false
         val graph = cells.firstOrNull { it.id == graphId } ?: return false
-        if (graph.kind != CellKind.Graph || source.kind == CellKind.Graph) return false
+        if (graph.kind != CellKind.Graph || !source.usesMathKeyboard) return false
         return source.plotExpressions().isNotEmpty()
     }
 
@@ -930,6 +1079,7 @@ class TypeCanvasState {
     }
 
     fun showSystemMenu(id: String, slot: SlotRef? = null) {
+        if (focusedId != null && focusedId != id) settleFocused()
         cells = cells.map {
             it.copy(systemMenuOpen = it.id == id)
         }
@@ -979,6 +1129,7 @@ class TypeCanvasState {
     }
 
     fun setActiveEquation(id: String, index: Int) {
+        if (focusedId != null && focusedId != id) settleFocused()
         cells = cells.map { cell ->
             if (cell.id != id || cell.kind != CellKind.System) cell
             else cell.copy(activeEquationIndex = index.coerceIn(0, (cell.equations.size - 1).coerceAtLeast(0)))
@@ -993,7 +1144,7 @@ class TypeCanvasState {
         commitEdit {
             cells = cells.map { cell ->
                 if (cell.id != id) cell
-                else if (cell.kind == CellKind.Graph) cell
+                else if (!cell.usesMathKeyboard) cell
                 else if (cell.kind == CellKind.System) {
                     val eqs = cell.equations.toMutableList()
                     val idx = cell.activeEquationIndex.coerceIn(0, (eqs.size - 1).coerceAtLeast(0))
@@ -1013,7 +1164,7 @@ class TypeCanvasState {
                 }
             }
             focusedId = id
-            keyboardCollapsed = cells.firstOrNull { it.id == id }?.kind == CellKind.Graph
+            keyboardCollapsed = cells.firstOrNull { it.id == id }?.usesMathKeyboard != true
             dismissMenu()
             clearSelection()
         }
@@ -1035,6 +1186,9 @@ class TypeCanvasState {
     var solvingIds by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** ℝ by default. Only the complex branch reads this; real [MathEngine.solve] is unchanged. */
+    var numberDomain: NumberDomain = NumberDomain.Real
+
     /**
      * Solves the focused cell on [CasWorker] — never on the caller's thread — and
      * applies the answer only if the input is still what was submitted.
@@ -1042,7 +1196,11 @@ class TypeCanvasState {
     suspend fun submitFocused() {
         val id = focusedId ?: return
         val cell = cells.firstOrNull { it.id == id } ?: return
-        if (cell.kind == CellKind.Graph) return
+        if (!cell.usesMathKeyboard) return
+        if (mathCadMode) {
+            recalculateWorksheet()
+            return
+        }
         val input = cell.text
         val request: () -> SolveOutcome = if (cell.kind == CellKind.System) {
             val filled = cell.equations.map { it.toLinear().trim() }.filter { it.isNotEmpty() }
@@ -1053,7 +1211,8 @@ class TypeCanvasState {
             ({ MathEngine.solveSystem(filled) })
         } else {
             val linear = cell.document.toLinear()
-            ({ MathEngine.solve(linear) })
+            val complex = numberDomain == NumberDomain.Complex
+            ({ if (complex) MathEngine.solveComplex(linear) else MathEngine.solve(linear) })
         }
         solvingIds = solvingIds + id
         try {
@@ -1068,6 +1227,89 @@ class TypeCanvasState {
             }
         } finally {
             solvingIds = solvingIds - id
+        }
+    }
+
+    /**
+     * Top-to-bottom reactive worksheet evaluation for Experimental MathCAD mode.
+     * Re-evaluates all formula & system cells in vertical order, propagating `:=`
+     * variables/functions down to dependent cells and linked graphs.
+     */
+    suspend fun recalculateWorksheet() {
+        if (!mathCadMode) return
+        val snapshot = cells
+        val domain = numberDomain
+        val inputs = snapshot
+            .filter { it.usesMathKeyboard }
+            .mapNotNull { cell ->
+                if (cell.kind == CellKind.System) {
+                    val eqs = cell.equations.map { it.toLinear().trim() }.filter { it.isNotEmpty() }
+                    if (eqs.size < 2) null
+                    else WorksheetEngine.CellInput(
+                        id = cell.id,
+                        x = cell.position.x,
+                        y = cell.position.y,
+                        text = "",
+                        isSystem = true,
+                        equations = eqs,
+                    )
+                } else {
+                    val txt = cell.document.toLinear().trim()
+                    if (txt.isEmpty()) null
+                    else WorksheetEngine.CellInput(
+                        id = cell.id,
+                        x = cell.position.x,
+                        y = cell.position.y,
+                        text = txt,
+                    )
+                }
+            }
+        if (inputs.isEmpty()) {
+            worksheetDefinitions = emptyList()
+            worksheetGraphExprs = emptyMap()
+            return
+        }
+        val activeIds = inputs.map { it.id }.toSet()
+        val textById = snapshot.associate { it.id to it.text }
+        solvingIds = solvingIds + activeIds
+        try {
+            val eval = CasWorker.run {
+                CrashGuard.run(
+                    WorksheetEngine.EvalResult(emptyMap(), emptyMap(), emptyList()),
+                ) {
+                    val raw = WorksheetEngine.evaluateSheet(inputs, domain)
+                    raw
+                }
+            }
+            val resolvedMap = CasWorker.run {
+                eval.outcomes.mapValues { (_, outcome) ->
+                    CrashGuard.run(Resolved.Error("Could not evaluate", 0, 0)) { resolve(outcome) }
+                }
+            }
+            worksheetDefinitions = eval.definitions
+            worksheetGraphExprs = eval.resolvedGraphExprs
+            cells = cells.map { cell ->
+                val resolved = resolvedMap[cell.id] ?: return@map cell
+                if (textById[cell.id] != cell.text) return@map cell
+                when (resolved) {
+                    is Resolved.Answer -> cell.copy(
+                        resultExact = resolved.exact,
+                        resultDecimal = resolved.decimal,
+                        errorStart = null,
+                        errorEnd = null,
+                        errorMessage = null,
+                    )
+                    is Resolved.Error -> cell.copy(
+                        resultExact = null,
+                        resultDecimal = null,
+                        errorStart = resolved.start,
+                        errorEnd = resolved.end,
+                        errorMessage = resolved.message,
+                    )
+                }
+            }
+        } finally {
+            solvingIds = solvingIds - activeIds
         }
     }
 
@@ -1117,7 +1359,7 @@ class TypeCanvasState {
         return when (kind) {
             CellKind.Formula -> document.isBlank()
             CellKind.System -> equations.all { it.isBlank() }
-            CellKind.Graph -> false
+            CellKind.Graph, CellKind.Image, CellKind.Note -> false
         }
     }
 
@@ -1172,7 +1414,7 @@ class TypeCanvasState {
                                 errorMessage = null,
                             )
                         }
-                        CellKind.Graph -> cell
+                        CellKind.Graph, CellKind.Image, CellKind.Note -> cell
                     }
                     next
                 }
@@ -1204,7 +1446,7 @@ class TypeCanvasState {
         cells = snap.cells
         focusedId = snap.focusedId
         keyboardCollapsed = snap.focusedId != null &&
-            snap.cells.firstOrNull { it.id == snap.focusedId }?.kind == CellKind.Graph
+            snap.cells.firstOrNull { it.id == snap.focusedId }?.usesMathKeyboard != true
         menuCellId = null
         menuSlot = null
         draggingCellId = null
@@ -1219,7 +1461,9 @@ class TypeCanvasState {
             x.id == y.id &&
                 x.kind == y.kind &&
                 x.document.root == y.document.root &&
-                x.equations.map { it.root } == y.equations.map { it.root }
+                x.equations.map { it.root } == y.equations.map { it.root } &&
+                x.image == y.image &&
+                x.note == y.note
         }
     }
 
