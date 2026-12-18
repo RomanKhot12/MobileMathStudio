@@ -84,6 +84,54 @@ class QaFixesRegressionTest {
         val rLnSum = MathEngine.solve(lnSumLatex)
         assertTrue("lnSumLatex=$lnSumLatex → $rLnSum", rLnSum is SolveOutcome.Solutions)
         assertEquals(listOf("x=3"), (rLnSum as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") })
+
+        val log3QuadLatex = LatexImporter.importOne("\\log_3(x^2 - 8x) = 2").toLinear()
+        val rLog3Real = MathEngine.solve(log3QuadLatex)
+        assertTrue("log3Quad real=$log3QuadLatex → $rLog3Real", rLog3Real is SolveOutcome.Solutions)
+        assertEquals(listOf("x=-1", "x=9"), (rLog3Real as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") })
+
+        // With "Imaginary numbers: ON" (ℂ extends ℝ), EVERY real root must still be returned!
+        for ((label, expr, expected) in listOf(
+            Triple("ln(x^2-3)=ln(2x)", lnEqLatex, listOf("x=3")),
+            Triple("ln(x)+ln(x-2)=ln(3)", lnSumLatex, listOf("x=3")),
+            Triple("log_2(x+1)+log_2(x-1)=3", log2Latex, listOf("x=3")),
+            Triple("log_3(x^2-8x)=2", log3QuadLatex, listOf("x=-1", "x=9")),
+        )) {
+            val complexRes = MathEngine.solveComplex(expr)
+            assertTrue("Complex mode dropped real roots for $label: $complexRes", complexRes is SolveOutcome.Solutions)
+            assertEquals(
+                "Complex mode mismatch for $label",
+                expected,
+                (complexRes as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") },
+            )
+        }
+    }
+
+    @Test
+    fun complexDiagonalSystemSolvesWithBothZ1Z2AndX1X2AndUnicodeSubscripts() {
+        val variants = listOf(
+            Triple(
+                listOf("(1 + i)z_1 + 2z_2 = 3 - i", "iz_1 - (1 - i)z_2 = 5i"),
+                "z_1=2+i",
+                "z_2=1-2i",
+            ),
+            Triple(
+                listOf("(1 + i)x_1 + 2x_2 = 3 - i", "ix_1 - (1 - i)x_2 = 5i"),
+                "x_1=2+i",
+                "x_2=1-2i",
+            ),
+            Triple(
+                listOf("(1 + i)z₁ + 2z₂ = 3 - i", "i·z₁ - (1 - i)z₂ = 5i"),
+                "z_1=2+i",
+                "z_2=1-2i",
+            ),
+        )
+        for ((eqs, exp1, exp2) in variants) {
+            val outcome = MathEngine.solveSystem(eqs, domain = NumberDomain.Complex)
+            assertTrue("eqs=$eqs → $outcome", outcome is SolveOutcome.Solutions)
+            val lines = (outcome as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") }
+            assertEquals("eqs=$eqs → $lines", listOf(exp1, exp2), lines)
+        }
     }
 
     @Test

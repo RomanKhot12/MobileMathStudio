@@ -125,6 +125,9 @@ object SymjaEngine {
             val symjaEqs = preparedEqs.map { eq -> toSymjaInput(eq) }
             val vars = preparedEqs.flatMap { MathEngine.collectUnknowns(it) }.distinct().sorted()
             if (vars.isEmpty()) return SolveOutcome.Info("No unknowns in system")
+            // Exact matrix LinearSolve for any square linear system (real or complex coefficients):
+            // guarantees exact Q(i) answers without Symja Solve ever returning recursive `z1 = ... - I*z1`.
+            exactLinearSystemSolve(e, symjaEqs, vars, complex)?.let { return it }
             // Powers in real mode make Symja's exact Solve stall on some 3+ var systems.
             // The real Newton search is bounded and checks every residual.
             if (!complex && preparedEqs.any { '^' in it }) {
@@ -151,11 +154,13 @@ object SymjaEngine {
                     continue
                 }
                 // One variable per line: "x = 2" above "y = 3", never comma-joined.
-                val varNames = set.map { it.first.lowercase() }.toSet()
+                val allVarsLower = vars.map { it.lowercase() }
                 // Reject incomplete/self-referential rules like `z_1 = 1 + 3i - i*z_1`.
-                if (set.any { (name, value) ->
+                if (set.any { (_, value) ->
                         val rhsText = value.toString().lowercase()
-                        Regex("""(?<![a-z0-9])${Regex.escape(name.lowercase())}(?![a-z0-9])""").containsMatchIn(rhsText)
+                        allVarsLower.any { v ->
+                            Regex("""(?<![a-z0-9])${Regex.escape(v)}(?![a-z0-9])""").containsMatchIn(rhsText)
+                        }
                     }
                 ) continue
                 val exact = set.map { (name, value) ->
@@ -207,6 +212,87 @@ object SymjaEngine {
             }
         }
     }
+
+    /**
+     * Exact symbolic linear-system solver over ℚ(i) via Symja's matrix `LinearSolve(A, b)`.
+     * Returns null for non-linear, singular, or non-square systems so Solve / NonlinearSystem take over.
+     */
+    private fun exactLinearSystemSolve(
+        e: ExprEvaluator,
+        symjaEqs: List<String>,
+        vars: List<String>,
+        complex: Boolean,
+    ): SolveOutcome? = runCatching {
+        val n = vars.size
+        if (n < 2 || symjaEqs.size != n) return null
+        val zeroRules = vars.joinToString(",") { "$it->0" }
+        val lowerVars = vars.map { it.lowercase() }
+        fun containsAnyVar(exprText: String): Boolean {
+            val low = exprText.lowercase()
+            return lowerVars.any { v ->
+                Regex("""(?<![a-z0-9])${Regex.escape(v)}(?![a-z0-9])""").containsMatchIn(low)
+            }
+        }
+
+        val matrixRows = ArrayList<String>(n)
+        val rhsEntries = ArrayList<String>(n)
+        val zeroExprs = ArrayList<String>(n)
+        for (eq in symjaEqs) {
+            val parts = eq.split("==")
+            if (parts.size != 2) return null
+            val diff = "Expand((${parts[0]})-(${parts[1]}))"
+            val expanded = e.evaluate(diff) ?: return null
+            val exprStr = expanded.toString()
+            zeroExprs += exprStr
+            val row = ArrayList<String>(n)
+            for (v in vars) {
+                val coeff = e.evaluate("Simplify(D($exprStr, $v))") ?: return null
+                val cStr = coeff.toString()
+                if (containsAnyVar(cStr)) return null // non-linear!
+                row += cStr
+            }
+            val constTerm = e.evaluate("Simplify(-ReplaceAll($exprStr, {$zeroRules}))") ?: return null
+            val bStr = constTerm.toString()
+            if (containsAnyVar(bStr)) return null
+            // Verify the equation is purely affine: A·v - b - expr == 0
+            val recon = vars.indices.joinToString("+") { j -> "(${row[j]})*${vars[j]}" }
+            val check = e.evaluate("Simplify(Expand(($recon)-($bStr)-($exprStr)))") ?: return null
+            if (!check.isZero) return null
+            matrixRows += "{${row.joinToString(",")}}"
+            rhsEntries += bStr
+        }
+
+        val det = e.evaluate("Simplify(Det({${matrixRows.joinToString(",")}}))") ?: return null
+        if (det.isZero) return null // singular / dependent / inconsistent → let Solve handle Info message
+
+        val sol = e.evaluate("Simplify(LinearSolve({${matrixRows.joinToString(",")}},{${rhsEntries.joinToString(",")}}))")
+            ?: return null
+        if (!sol.isList || sol.size() != n + 1) return null
+
+        val exactLines = mutableListOf<String>()
+        val decimalLines = mutableListOf<String>()
+        for (i in 0 until n) {
+            val value = sol.getAt(i + 1)
+            val name = decodeSubscripts(vars[i])
+            if (!complex && !isRealSolution(value)) {
+                return SolveOutcome.Info(SolveMessages.NO_REAL)
+            }
+            val shown = decodeSubscripts(if (complex) algebraicForm(value) else shownRoot(value))
+            if (!complex && !prettyIsReal(shown)) {
+                return SolveOutcome.Info(SolveMessages.NO_REAL)
+            }
+            val dec = decodeSubscripts(
+                if (complex) complexDecimal(value) ?: shown else numericOrNull(value) ?: shown,
+            )
+            exactLines += "$name = $shown"
+            decimalLines += "$name = $dec"
+        }
+        SolveOutcome.Solutions(
+            exactLines = exactLines,
+            decimalLines = decimalLines.takeIf { it != exactLines },
+            latex = exactLines.joinToString("; "),
+        )
+    }.getOrNull()
 
     private fun decodeOutcomeSubscripts(outcome: SolveOutcome): SolveOutcome = when (outcome) {
         is SolveOutcome.Value -> outcome.copy(

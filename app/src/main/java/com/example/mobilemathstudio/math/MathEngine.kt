@@ -99,16 +99,47 @@ object MathEngine {
     /**
      * Complex branch. The real [solve] path is unchanged and stays the default.
      */
-    fun solveComplex(raw: String): SolveOutcome = try {
-        val prepared = SymjaEngine.prepareUserInput(SymjaEngine.encodeSubscripts(raw))
-        // Periodic trig equations without `i` keep clean school families (`k ∈ ℤ`)
-        // instead of raw Symja `ConditionalExpression(...)`.
-        if (!SymjaEngine.hasImaginaryUnit(prepared)) {
-            TrigSymbolic.solve(raw)?.let { return it }
+    /**
+     * Complex branch ("Imaginary numbers: ON"): strictly extends ℝ to ℂ (ℝ ∪ ℂ),
+     * never dropping valid real roots (such as logarithmic equations with ODZ).
+     */
+    fun solveComplex(raw: String): SolveOutcome {
+        return try {
+            val prepared = SymjaEngine.prepareUserInput(SymjaEngine.encodeSubscripts(raw))
+            val hasI = SymjaEngine.hasImaginaryUnit(prepared)
+            if (!hasI) {
+                if (CasSolver.looksLikeOde(raw)) return SymjaEngine.solve(raw)
+                InequalityDomainSolver.solve(raw)?.let { return it }
+                TrigSymbolic.solve(raw)?.let { return it }
+                // Real-domain transcendental/ODZ equations (ln, log, log_b, |x|, √) keep every valid real root.
+                if ('=' in raw && isRealOdzEquation(raw)) {
+                    val exactSource = CasSolver.rationalizeDecimalLiterals(raw)
+                    CasSolver.solve(exactSource)?.let { cas ->
+                        if (cas is SolveOutcome.Solutions) return cas
+                    }
+                }
+            }
+            val complexOutcome = SymjaEngine.solveComplex(raw)
+            if (hasI || complexOutcome is SolveOutcome.Solutions || complexOutcome is SolveOutcome.Value) {
+                complexOutcome
+            } else {
+                // If Symja's complex branch found nothing, never drop valid real solutions.
+                val realOutcome = solve(raw)
+                if (realOutcome is SolveOutcome.Solutions || realOutcome is SolveOutcome.Value) realOutcome
+                else complexOutcome
+            }
+        } catch (_: Throwable) {
+            SolveOutcome.Error("Could not evaluate", 0, 0)
         }
-        SymjaEngine.solveComplex(raw)
-    } catch (_: Throwable) {
-        SolveOutcome.Error("Could not evaluate", 0, 0)
+    }
+
+    private fun isRealOdzEquation(raw: String): Boolean {
+        val lower = raw.lowercase()
+        return lower.contains("ln(") ||
+            lower.contains("log(") ||
+            lower.contains("log_") ||
+            lower.contains("abs(") ||
+            '|' in lower
     }
 
     /** Solve a system of equations or 1-variable inequalities (2+). Never throws to UI. */
