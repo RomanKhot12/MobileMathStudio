@@ -170,6 +170,7 @@ class AppStore(context: Context) {
             .put("numberDomain", s.numberDomain.name)
             .put("showKeyboardPageKeys", s.showKeyboardPageKeys)
             .put("experimentalMathCad", s.experimentalMathCad)
+            .put("mathCadSnapGrid", s.mathCadSnapGrid)
 
         fun settingsFromJson(o: JSONObject): AppSettings {
             val accentHex = o.optString("accent", WindowsAccentBlue.value.toString(16))
@@ -209,6 +210,7 @@ class AppStore(context: Context) {
                 }.getOrDefault(NumberDomain.Real),
                 showKeyboardPageKeys = o.optBoolean("showKeyboardPageKeys", true),
                 experimentalMathCad = o.optBoolean("experimentalMathCad", false),
+                mathCadSnapGrid = o.optBoolean("mathCadSnapGrid", false),
             )
         }
 

@@ -69,18 +69,13 @@ import com.example.mobilemathstudio.ui.theme.WinLightTextPrimary
 import com.example.mobilemathstudio.ui.theme.WinTextPrimary
 
 /**
- * Compact worksheet ribbon rendered ONLY when Experimental MathCAD mode is enabled.
- * Keeps smartphone ergonomics tight: `:=` assignment, text notes, reference image,
- * snap-to-grid toggle, and live sheet variable inspector.
+ * Compact right-aligned worksheet pill rendered ONLY when Experimental MathCAD mode is enabled.
+ * Keeps strictly Note and Vars so the canvas stays uncluttered.
  */
 @Composable
 fun MathCadWorksheetRibbon(
-    snapToGrid: Boolean,
     definitions: List<WorksheetEngine.Definition>,
-    onInsertAssign: () -> Unit,
     onAddNote: () -> Unit,
-    onInsertImage: () -> Unit,
-    onToggleGrid: () -> Unit,
     onJumpToCell: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -95,27 +90,18 @@ fun MathCadWorksheetRibbon(
         dark -> Color(0xD91A202C)
         else -> Color(0xE8F4F7FC)
     }
-    val containerBorder = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.12f)
-    val shape = RoundedCornerShape(if (pixel) 24.dp else 14.dp)
+    val containerBorder = if (dark) Color.White.copy(alpha = 0.14f) else WinLightTextPrimary.copy(alpha = 0.12f)
+    val shape = RoundedCornerShape(28.dp)
 
     Row(
         modifier = modifier
             .clip(shape)
             .background(containerBg)
             .then(if (pixel) Modifier else Modifier.border(1.dp, containerBorder, shape))
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RibbonChip(
-            label = stringResource(R.string.mathcad_assign),
-            active = false,
-            pixel = pixel,
-            dark = dark,
-            accent = accent,
-            onClick = onInsertAssign,
-        )
         RibbonChip(
             label = stringResource(R.string.mathcad_note),
             icon = if (pixel) Icons.Rounded.TextFields else Icons.Outlined.TextFields,
@@ -124,24 +110,6 @@ fun MathCadWorksheetRibbon(
             dark = dark,
             accent = accent,
             onClick = onAddNote,
-        )
-        RibbonChip(
-            label = "",
-            icon = if (pixel) Icons.Rounded.AddPhotoAlternate else Icons.Outlined.AddPhotoAlternate,
-            active = false,
-            pixel = pixel,
-            dark = dark,
-            accent = accent,
-            onClick = onInsertImage,
-        )
-        RibbonChip(
-            label = stringResource(R.string.mathcad_snap_grid),
-            icon = if (pixel) Icons.Rounded.Grid4x4 else Icons.Outlined.Grid4x4,
-            active = snapToGrid,
-            pixel = pixel,
-            dark = dark,
-            accent = accent,
-            onClick = onToggleGrid,
         )
         RibbonChip(
             label = stringResource(R.string.mathcad_vars, definitions.size),

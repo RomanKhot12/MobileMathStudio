@@ -1199,7 +1199,7 @@ class TypeCanvasState {
         val cell = cells.firstOrNull { it.id == id } ?: return
         if (!cell.usesMathKeyboard) return
         if (mathCadMode) {
-            recalculateWorksheet()
+            submitFocusedMathCad(id)
             return
         }
         val input = cell.text
@@ -1233,9 +1233,71 @@ class TypeCanvasState {
     }
 
     /**
-     * Top-to-bottom reactive worksheet evaluation for Experimental MathCAD mode.
-     * Re-evaluates all formula & system cells in vertical order, propagating `:=`
-     * variables/functions down to dependent cells and linked graphs.
+     * Evaluates strictly the focused block [targetId] in Experimental MathCAD mode using
+     * existing global (`≡`) and above-sheet local (`:=`) definitions without re-solving
+     * any other block on the canvas.
+     */
+    suspend fun submitFocusedMathCad(targetId: String) {
+        if (!mathCadMode) return
+        val snapshot = cells
+        val target = snapshot.firstOrNull { it.id == targetId } ?: return
+        if (!target.usesMathKeyboard) return
+        val inputText = target.text
+        val domain = numberDomain
+        val inputs = snapshot
+            .filter { it.usesMathKeyboard }
+            .mapNotNull { cell ->
+                if (cell.kind == CellKind.System) {
+                    val eqs = cell.equations.map { it.toLinear().trim() }.filter { it.isNotEmpty() }
+                    if (eqs.size < 2 && cell.id != targetId) null
+                    else WorksheetEngine.CellInput(
+                        id = cell.id,
+                        x = cell.position.x,
+                        y = cell.position.y,
+                        text = "",
+                        isSystem = true,
+                        equations = eqs,
+                        cachedExact = cell.resultExact,
+                    )
+                } else {
+                    val txt = cell.document.toLinear().trim()
+                    if (txt.isEmpty() && cell.id != targetId) null
+                    else WorksheetEngine.CellInput(
+                        id = cell.id,
+                        x = cell.position.x,
+                        y = cell.position.y,
+                        text = txt,
+                        cachedExact = cell.resultExact,
+                    )
+                }
+            }
+        solvingIds = solvingIds + targetId
+        try {
+            val single = CasWorker.run {
+                CrashGuard.run<WorksheetEngine.SingleCellResult?>(null) {
+                    WorksheetEngine.evaluateCell(targetId, inputs, domain)
+                }
+            } ?: return
+            val resolved = CasWorker.run {
+                CrashGuard.run(Resolved.Error("Could not evaluate", 0, 0)) { resolve(single.outcome) }
+            }
+            val live = cells.firstOrNull { it.id == targetId } ?: return
+            if (live.text != inputText) return
+            worksheetDefinitions = single.definitions
+            if (single.resolvedGraphExprs != null) {
+                worksheetGraphExprs = worksheetGraphExprs + (targetId to single.resolvedGraphExprs)
+            }
+            when (resolved) {
+                is Resolved.Answer -> updateResult(targetId, resolved.exact, resolved.decimal)
+                is Resolved.Error -> updateError(targetId, resolved.message, resolved.start, resolved.end)
+            }
+        } finally {
+            solvingIds = solvingIds - targetId
+        }
+    }
+
+    /**
+     * Full-sheet batch recalculation (available for explicit triggers/tests).
      */
     suspend fun recalculateWorksheet() {
         if (!mathCadMode) return

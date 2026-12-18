@@ -178,6 +178,7 @@ fun MathKeyboard(
         com.example.mobilemathstudio.settings.NumberDomain.Real,
     onNumberDomain: (com.example.mobilemathstudio.settings.NumberDomain) -> Unit = {},
     showPageButtons: Boolean = true,
+    mathCadMode: Boolean = false,
     backdropState: LiquidGlassBackdropState? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -356,6 +357,7 @@ fun MathKeyboard(
                                 onAction = { dispatch(it) },
                                 onFlyout = { flyoutVisual = it },
                                 complex = activeComplex,
+                                mathCadMode = mathCadMode,
                                 overlayCoords = overlayCoords,
                             )
                         }
@@ -376,6 +378,7 @@ fun MathKeyboard(
                             onAction = { dispatch(it) },
                             onFlyout = { flyoutVisual = it },
                             complex = complexNow,
+                            mathCadMode = mathCadMode,
                             overlayCoords = overlayCoords,
                         )
                     }
@@ -462,6 +465,7 @@ private fun KeyboardPage(
     onAction: (KeyAction) -> Unit,
     onFlyout: (FlyoutVisual?) -> Unit,
     complex: Boolean = false,
+    mathCadMode: Boolean = false,
     overlayCoords: LayoutCoordinates? = null,
 ) {
     val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
@@ -513,6 +517,34 @@ private fun KeyboardPage(
                             )
                         }
                         if (layer == KeyboardLayer.Letters && rowIndex == rows.lastIndex) {
+                            if (mathCadMode) {
+                                MathKey(
+                                    slotId = "$layer-$script-assign",
+                                    spec = KeySpec(":=", KeyAction.Insert(":="), weight = 1.1f),
+                                    accent = accent,
+                                    dark = dark,
+                                    glassLook = glassLook,
+                                    registry = registry,
+                                    hostCoords = hostCoords,
+                                    scrollOffsetPx = scrollOffsetPx,
+                                    screenWidthPx = screenWidthPx,
+                                    onClick = { onAction(KeyAction.Insert(":=")) },
+                                    keyHeight = compactKeyHeight,
+                                )
+                                MathKey(
+                                    slotId = "$layer-$script-global-assign",
+                                    spec = KeySpec("≡", KeyAction.Insert("≡"), weight = 1.0f),
+                                    accent = accent,
+                                    dark = dark,
+                                    glassLook = glassLook,
+                                    registry = registry,
+                                    hostCoords = hostCoords,
+                                    scrollOffsetPx = scrollOffsetPx,
+                                    screenWidthPx = screenWidthPx,
+                                    onClick = { onAction(KeyAction.Insert("≡")) },
+                                    keyHeight = compactKeyHeight,
+                                )
+                            }
                             MathKey(
                                 slotId = "$layer-$script-subscript",
                                 spec = KeySpec(
@@ -610,7 +642,7 @@ private fun nextScript(script: LetterScript): LetterScript = when (script) {
 /** Visual families: the eye finds digits, operators and functions by fill before reading. */
 internal enum class KeyRole { Digit, Operator, Template, Function, Utility, Primary, Confirm, Danger }
 
-private val OPERATOR_LABELS = setOf("+", "−", "×", "÷", "=", "%", "(", ")", "()", "[", "]")
+private val OPERATOR_LABELS = setOf("+", "−", "×", "÷", "=", ":=", "≡", "%", "(", ")", "()", "[", "]")
 private val UPRIGHT_SYMBOLS = setOf("π", "Σ")
 private val TEMPLATE_ICONS = setOf(KeyIcon.Fraction, KeyIcon.Power, KeyIcon.Subscript, KeyIcon.Sqrt, KeyIcon.NthRoot, KeyIcon.System)
 
@@ -1569,84 +1601,101 @@ private fun LayoutPageButton(
     }
 }
 
+/**
+ * Imaginary numbers On / Off toggle (`i (ℂ)`):
+ * Off = real numbers only (ℝ); On = real + complex numbers (ℂ).
+ */
 @Composable
 private fun NumberDomainToggle(
     domain: com.example.mobilemathstudio.settings.NumberDomain,
     pixel: Boolean,
     onSelect: (com.example.mobilemathstudio.settings.NumberDomain) -> Unit,
 ) {
-    if (pixel) {
-        PixelConnectedButtonGroup(
-            options = listOf(
-                com.example.mobilemathstudio.settings.NumberDomain.Real to "ℝ",
-                com.example.mobilemathstudio.settings.NumberDomain.Complex to "ℂ",
-            ),
-            selected = domain,
-            onSelect = onSelect,
-            compact = true,
-        )
-        return
-    }
+    val enabled = domain == com.example.mobilemathstudio.settings.NumberDomain.Complex
     val dark = LocalIsDarkTheme.current
     val accent = LocalAccentColor.current
     val scheme = MaterialTheme.colorScheme
+    val animations = LocalAnimationsEnabled.current
     val view = LocalView.current
-    val track = if (pixel) {
-        scheme.surfaceContainerHighest
-    } else if (dark) {
-        Color.White.copy(alpha = 0.10f)
+    val nextDomain = if (enabled) {
+        com.example.mobilemathstudio.settings.NumberDomain.Real
     } else {
-        Color.White.copy(alpha = 0.62f)
+        com.example.mobilemathstudio.settings.NumberDomain.Complex
     }
-    val rim = if (pixel) scheme.outline.copy(alpha = 0.35f) else accent.copy(alpha = 0.40f)
+    val cd = stringResource(
+        if (enabled) R.string.cd_imaginary_toggle_on else R.string.cd_imaginary_toggle_off,
+    )
+    val corner by animateDpAsState(
+        targetValue = if (enabled) 12.dp else 18.dp,
+        animationSpec = PixelMotion.fastSpatial(animations),
+        label = "imaginary-toggle-corner",
+    )
+    val fill by animateColorAsState(
+        targetValue = when {
+            enabled && pixel -> scheme.primary
+            enabled -> accent.copy(alpha = 0.88f)
+            pixel -> scheme.surfaceContainerHigh
+            dark -> Color.White.copy(alpha = 0.14f)
+            else -> Color.White.copy(alpha = 0.72f)
+        },
+        animationSpec = PixelMotion.effects(animations),
+        label = "imaginary-toggle-fill",
+    )
+    val ink by animateColorAsState(
+        targetValue = when {
+            enabled && pixel -> scheme.onPrimary
+            enabled -> Color.White
+            pixel -> scheme.onSurfaceVariant
+            dark -> WinTextPrimary
+            else -> WinLightTextPrimary
+        },
+        animationSpec = PixelMotion.effects(animations),
+        label = "imaginary-toggle-ink",
+    )
+    val rim = if (dark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f)
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(enabled) {
+        if (animations) {
+            scale.snapTo(0.92f)
+            scale.animateTo(1f, PixelMotion.fastSpatial(true))
+        }
+    }
     Row(
         modifier = Modifier
             .height(36.dp)
-            .clip(RoundedCornerShape(50))
-            .background(track)
-            .border(1.dp, rim, RoundedCornerShape(50))
-            .padding(3.dp),
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .clip(RoundedCornerShape(corner))
+            .background(fill)
+            .then(if (pixel) Modifier else Modifier.border(0.75.dp, rim, RoundedCornerShape(corner)))
+            .semantics {
+                contentDescription = cd
+                role = Role.Switch
+            }
+            .clickable {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                onSelect(nextDomain)
+            }
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        com.example.mobilemathstudio.settings.NumberDomain.entries.forEach { item ->
-            val selected = item == domain
-            val fill by androidx.compose.animation.animateColorAsState(
-                targetValue = when {
-                    !selected -> Color.Transparent
-                    pixel -> scheme.primary
-                    else -> accent
-                },
-                animationSpec = if (pixel) {
-                    com.example.mobilemathstudio.ui.theme.PixelMotion.effects(LocalAnimationsEnabled.current)
-                } else {
-                    Motion.effects(LocalAnimationsEnabled.current, 180)
-                },
-                label = "domain-segment",
-            )
-            val ink = when {
-                selected && pixel -> scheme.onPrimary
-                selected -> Color.White
-                pixel -> scheme.onSurface
-                dark -> WinTextPrimary
-                else -> WinLightTextPrimary
-            }
-            Text(
-                text = if (item == com.example.mobilemathstudio.settings.NumberDomain.Real) "ℝ" else "ℂ",
-                color = ink,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(fill)
-                    .clickable {
-                        if (!selected) {
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                            onSelect(item)
-                        }
-                    }
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+        if (enabled) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(16.dp),
             )
         }
+        Text(
+            text = stringResource(R.string.imaginary_chip_label),
+            color = ink,
+            fontSize = 14.sp,
+            fontWeight = if (enabled) FontWeight.Bold else FontWeight.Medium,
+        )
     }
 }
 

@@ -187,13 +187,20 @@
 
     <string name="settings_experimental">Experimental</string>
     <string name="settings_mathcad_mode">Experimental mode (MathCAD)</string>
-    <string name="settings_mathcad_hint">Live := definitions, top-to-bottom recalc, units, vectors/matrices, text notes, and snap-to-grid</string>
+    <string name="settings_mathcad_hint">Explicit := and global ≡ definitions, units, vectors/matrices, and text notes</string>
+    <string name="settings_mathcad_snap_grid">Snap to grid</string>
+    <string name="settings_mathcad_snap_grid_hint">Align blocks on the worksheet to a 24 px grid</string>
+    <string name="settings_imaginary_numbers">Imaginary numbers (ℂ)</string>
+    <string name="settings_imaginary_numbers_hint">Off: real roots only (ℝ). On: real and complex roots (ℂ)</string>
+    <string name="cd_imaginary_toggle_on">Imaginary numbers enabled</string>
+    <string name="cd_imaginary_toggle_off">Imaginary numbers disabled</string>
+    <string name="imaginary_chip_label">i (ℂ)</string>
     <string name="mathcad_assign">:=</string>
     <string name="mathcad_note">Note</string>
     <string name="mathcad_snap_grid">Grid</string>
     <string name="mathcad_vars">Vars (%1$d)</string>
     <string name="mathcad_vars_title">Sheet definitions</string>
-    <string name="mathcad_vars_empty">Assign variables or functions with := (e.g. a := 5, f(x) := x^2 + a)</string>
+    <string name="mathcad_vars_empty">Assign variables or functions with := (local) or ≡ (global), e.g. a := 5, g ≡ 9.8, f(x) := x^2 + a</string>
     <string name="mathcad_note_edit_title">Text block</string>
     <string name="mathcad_note_placeholder">Heading or engineering note…</string>
     <string name="mathcad_note_heading_toggle">Heading style</string>

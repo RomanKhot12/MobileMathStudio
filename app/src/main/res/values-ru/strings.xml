@@ -186,13 +186,20 @@
 
     <string name="settings_experimental">Экспериментальные функции</string>
     <string name="settings_mathcad_mode">Экспериментальный режим (MathCAD)</string>
-    <string name="settings_mathcad_hint">Присваивание :=, автопересчёт сверху вниз, единицы измерения, матрицы, текстовые заметки и сетка</string>
+    <string name="settings_mathcad_hint">Локальное := и глобальное ≡ присваивание, единицы измерения, матрицы и текстовые заметки</string>
+    <string name="settings_mathcad_snap_grid">Сетка привязки (Grid)</string>
+    <string name="settings_mathcad_snap_grid_hint">Выравнивать блоки на листе по сетке 24 px</string>
+    <string name="settings_imaginary_numbers">Мнимые числа (ℂ)</string>
+    <string name="settings_imaginary_numbers_hint">Выкл: только действительные (ℝ). Вкл: действительные и комплексные (ℂ)</string>
+    <string name="cd_imaginary_toggle_on">Мнимые числа включены</string>
+    <string name="cd_imaginary_toggle_off">Мнимые числа выключены</string>
+    <string name="imaginary_chip_label">i (ℂ)</string>
     <string name="mathcad_assign">:=</string>
     <string name="mathcad_note">Заметка</string>
     <string name="mathcad_snap_grid">Сетка</string>
     <string name="mathcad_vars">Переменные (%1$d)</string>
     <string name="mathcad_vars_title">Определения листа</string>
-    <string name="mathcad_vars_empty">Задайте переменные или функции через := (например, a := 5, f(x) := x^2 + a)</string>
+    <string name="mathcad_vars_empty">Задайте переменные через := (ниже по листу) или ≡ (глобально), например a := 5, g ≡ 9.8, f(x) := x^2 + a</string>
     <string name="mathcad_note_edit_title">Текстовый блок</string>
     <string name="mathcad_note_placeholder">Заголовок или инженерный комментарий…</string>
     <string name="mathcad_note_heading_toggle">Стиль заголовка</string>

@@ -100,6 +100,52 @@ class MathCadWorksheetTest {
     }
 
     @Test
+    fun globalTripleEqualsAppliesAboveAndBelowWhileLocalAppliesOnlyBelow() {
+        val cells = listOf(
+            WorksheetEngine.CellInput(id = "top", x = 0f, y = 0f, text = "2 * g"),
+            WorksheetEngine.CellInput(id = "mid", x = 0f, y = 80f, text = "a := 5", cachedExact = "5"),
+            WorksheetEngine.CellInput(id = "bot", x = 0f, y = 160f, text = "a + g"),
+            WorksheetEngine.CellInput(id = "glob", x = 0f, y = 240f, text = "g ≡ 10", cachedExact = "10"),
+        )
+        // Top cell sees global `g ≡ 10` defined below it!
+        val topRes = WorksheetEngine.evaluateCell("top", cells, NumberDomain.Real)!!
+        assertEquals("20", (topRes.outcome as SolveOutcome.Value).exact)
+
+        // Bottom cell sees both local `a := 5` above it and global `g ≡ 10` below it!
+        val botRes = WorksheetEngine.evaluateCell("bot", cells, NumberDomain.Real)!!
+        assertEquals("15", (botRes.outcome as SolveOutcome.Value).exact)
+
+        // Global function `h(x) ≡ 3x + 1` works for cells above it too
+        val fnCells = listOf(
+            WorksheetEngine.CellInput(id = "call", x = 0f, y = 0f, text = "h(4)"),
+            WorksheetEngine.CellInput(id = "def", x = 0f, y = 120f, text = "h(x) ≡ 3x + 1"),
+        )
+        val fnRes = WorksheetEngine.evaluateCell("call", fnCells, NumberDomain.Real)!!
+        assertEquals("13", (fnRes.outcome as SolveOutcome.Value).exact)
+    }
+
+    @Test
+    fun mathCadSubmitSolvesOnlyTheFocusedBlock() = runBlocking {
+        val state = TypeCanvasState()
+        state.mathCadMode = true
+        val c1 = state.createCellCentered(com.example.mobilemathstudio.math.expr.MathDocument.fromPlain("a := 6"))
+        state.submitFocused()
+        assertEquals("6", state.cells.first { it.id == c1 }.resultExact)
+
+        val c2 = state.createCellCentered(com.example.mobilemathstudio.math.expr.MathDocument.fromPlain("2 + 2"))
+        // Unsubmitted c2 has no result yet (no auto-recalc!)
+        assertEquals(null, state.cells.first { it.id == c2 }.resultExact)
+
+        val c3 = state.createCellCentered(com.example.mobilemathstudio.math.expr.MathDocument.fromPlain("a + 4"))
+        state.focus(c3)
+        state.submitFocused()
+        // Strictly c3 solved (using cached `a := 6`), c2 stays untouched!
+        assertEquals("10", state.cells.first { it.id == c3 }.resultExact)
+        assertEquals(null, state.cells.first { it.id == c2 }.resultExact)
+        assertFalse(AppSettings().mathCadSnapGrid)
+    }
+
+    @Test
     fun imageAndNoteCellsLifecycleWorksOnCanvas() = runBlocking {
         val state = TypeCanvasState()
         val imgId = state.createImageCell("/tmp/problem.png", aspectRatio = 1.5f)

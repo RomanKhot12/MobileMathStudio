@@ -235,6 +235,27 @@ fun SettingsPanel(
             onSelect = { onSettingsChange(settings.copy(decimalPlaces = it)) },
         )
 
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_imaginary_numbers),
+            hint = stringResource(R.string.settings_imaginary_numbers_hint),
+            checked = settings.numberDomain == com.example.mobilemathstudio.settings.NumberDomain.Complex,
+            dark = dark,
+            pixel = pixel,
+            primary = primary,
+            muted = muted,
+            onToggle = { enabled ->
+                onSettingsChange(
+                    settings.copy(
+                        numberDomain = if (enabled) {
+                            com.example.mobilemathstudio.settings.NumberDomain.Complex
+                        } else {
+                            com.example.mobilemathstudio.settings.NumberDomain.Real
+                        },
+                    ),
+                )
+            },
+        )
+
         HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
 
         SectionLabel(stringResource(R.string.settings_experimental), if (pixel) scheme.primary else secondary, pixel)
@@ -246,6 +267,24 @@ fun SettingsPanel(
             muted = muted,
             onToggle = { onSettingsChange(settings.copy(experimentalMathCad = it)) },
         )
+        AnimatedVisibility(
+            visible = settings.experimentalMathCad,
+            enter = expandVertically(animationSpec = PixelMotion.spatial(animations)) +
+                fadeIn(animationSpec = PixelMotion.effects(animations)),
+            exit = shrinkVertically(animationSpec = PixelMotion.fastSpatial(animations)) +
+                fadeOut(animationSpec = PixelMotion.effects(animations)),
+        ) {
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_mathcad_snap_grid),
+                hint = stringResource(R.string.settings_mathcad_snap_grid_hint),
+                checked = settings.mathCadSnapGrid,
+                dark = dark,
+                pixel = pixel,
+                primary = primary,
+                muted = muted,
+                onToggle = { onSettingsChange(settings.copy(mathCadSnapGrid = it)) },
+            )
+        }
 
         HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
 
@@ -353,6 +392,52 @@ private fun KeyboardPageKeysRow(
                 checked = enabled,
                 onCheckedChange = onToggle,
             )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    hint: String,
+    checked: Boolean,
+    dark: Boolean,
+    pixel: Boolean,
+    primary: Color,
+    muted: Color,
+    onToggle: (Boolean) -> Unit,
+) {
+    val bg = when {
+        pixel -> MaterialTheme.colorScheme.surfaceContainerHigh
+        dark -> Color.White.copy(alpha = 0.06f)
+        else -> WinLightSurfaceElevated
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(bg)
+            .clickable { onToggle(!checked) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = primary,
+            )
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+            )
+        }
+        if (pixel) {
+            PixelExpressiveSwitch(checked = checked, onCheckedChange = onToggle)
+        } else {
+            Switch(checked = checked, onCheckedChange = onToggle)
         }
     }
 }

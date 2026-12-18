@@ -164,19 +164,7 @@ fun MathCadApp() {
     }
 
     typeCanvas.mathCadMode = settings.experimentalMathCad
-    // Live top-to-bottom reactive worksheet evaluation — strictly gated behind Experimental MathCAD mode.
-    val liveSheetSignature = if (settings.experimentalMathCad) {
-        typeCanvas.cells
-            .filter { it.usesMathKeyboard }
-            .map { "${it.id}|${it.text}|${kotlin.math.round(it.position.y / 18f)}|${kotlin.math.round(it.position.x / 18f)}" }
-    } else {
-        emptyList()
-    }
-    LaunchedEffect(settings.experimentalMathCad, settings.numberDomain, liveSheetSignature) {
-        if (!settings.experimentalMathCad) return@LaunchedEffect
-        delay(380)
-        typeCanvas.recalculateWorksheet()
-    }
+    typeCanvas.snapToGrid = settings.experimentalMathCad && settings.mathCadSnapGrid
 
     fun cacheActive() {
         val meta = canvases.firstOrNull { it.id == activeCanvasId }
@@ -364,23 +352,12 @@ fun MathCadApp() {
                     )
                     if (settings.experimentalMathCad) {
                         MathCadWorksheetRibbon(
-                            snapToGrid = typeCanvas.snapToGrid,
                             definitions = typeCanvas.worksheetDefinitions,
-                            onInsertAssign = {
-                                if (typeCanvas.focusedCell?.usesMathKeyboard == true) {
-                                    typeCanvas.insert(":=")
-                                } else {
-                                    scope.launch {
-                                        typeCanvas.createCellCentered()
-                                        typeCanvas.insert("a:=")
-                                    }
-                                }
-                            },
                             onAddNote = { showNewNoteDialog = true },
-                            onInsertImage = launchImagePicker,
-                            onToggleGrid = { typeCanvas.snapToGrid = !typeCanvas.snapToGrid },
                             onJumpToCell = { cellId -> typeCanvas.focus(cellId) },
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .padding(end = 16.dp, top = 2.dp),
                         )
                     }
                 }
@@ -441,6 +418,7 @@ fun MathCadApp() {
                     numberDomain = settings.numberDomain,
                     onNumberDomain = onNumberDomain,
                     showPageButtons = settings.showKeyboardPageKeys,
+                    mathCadMode = settings.experimentalMathCad,
                     nestedSlot = typeCanvas.isInNestedSlot,
                     canUndo = typeCanvas.canUndo,
                     canRedo = typeCanvas.canRedo,

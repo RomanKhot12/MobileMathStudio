@@ -62,6 +62,8 @@ data class AppSettings(
     val numberDomain: NumberDomain = NumberDomain.Real,
     /** Previous/next layout buttons beside the keyboard hide arrow. */
     val showKeyboardPageKeys: Boolean = true,
-    /** Opt-in MathCAD worksheet mode (live := flow, units, vectors/matrices, notes, snap grid). */
+    /** Opt-in MathCAD worksheet mode (:= / ≡ definitions, units, vectors/matrices, notes). */
     val experimentalMathCad: Boolean = false,
+    /** Snap-to-grid alignment for blocks on the worksheet (configured in Settings). */
+    val mathCadSnapGrid: Boolean = false,
 )

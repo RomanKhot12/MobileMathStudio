@@ -5,12 +5,13 @@ import com.example.mobilemathstudio.math.SolveOutcome
 import com.example.mobilemathstudio.settings.NumberDomain
 
 /**
- * Top-to-bottom reactive worksheet evaluator for Experimental MathCAD mode.
+ * Worksheet evaluator for Experimental MathCAD mode.
  *
- * - Supports variable definitions `a := 5`, `r := 150 cm`, `M := [[1, 2], [3, 4]]`.
- * - Supports function definitions `f(x) := x^2 + a`, `g(x, y) := 2x + y`.
- * - Evaluates cells strictly top-to-bottom (left-to-right on the same row), so editing
- *   a variable above automatically propagates to every formula, system, and graph below.
+ * - Supports local definitions `a := 5`, `f(x) := x^2 + a` (scoped to cells below).
+ * - Supports global definitions `g ≡ 9.8`, `h(x) ≡ 2x` (visible everywhere on the sheet,
+ *   regardless of vertical position above or below).
+ * - Supports on-demand single-cell evaluation ([evaluateCell]) so pressing Submit solves
+ *   strictly the focused block using existing definitions without re-solving other blocks.
  */
 object WorksheetEngine {
 
@@ -21,6 +22,8 @@ object WorksheetEngine {
         val text: String,
         val isSystem: Boolean = false,
         val equations: List<String> = emptyList(),
+        /** Already computed exact result of this cell, reused as cached context for definitions. */
+        val cachedExact: String? = null,
     )
 
     data class Definition(
@@ -29,6 +32,7 @@ object WorksheetEngine {
         val params: List<String>,
         val rawBody: String,
         val exactDisplay: String,
+        val isGlobal: Boolean = false,
     )
 
     data class EvalResult(
@@ -38,8 +42,16 @@ object WorksheetEngine {
         val definitions: List<Definition>,
     )
 
-    private val VAR_ASSIGN = Regex("""^\s*([A-Za-z][A-Za-z0-9_]*)\s*:=\s*(.+)$""")
-    private val FN_ASSIGN = Regex("""^\s*([A-Za-z][A-Za-z0-9_]*)\s*\(\s*([A-Za-z][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z][A-Za-z0-9_]*)*)\s*\)\s*:=\s*(.+)$""")
+    data class SingleCellResult(
+        val outcome: SolveOutcome,
+        val resolvedGraphExprs: List<String>?,
+        val definitions: List<Definition>,
+    )
+
+    private val VAR_ASSIGN = Regex("""^\s*([A-Za-z][A-Za-z0-9_]*)\s*(:=|≡)\s*(.+)$""")
+    private val FN_ASSIGN = Regex(
+        """^\s*([A-Za-z][A-Za-z0-9_]*)\s*\(\s*([A-Za-z][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z][A-Za-z0-9_]*)*)\s*\)\s*(:=|≡)\s*(.+)$""",
+    )
     private val RESERVED = setOf(
         "sin", "cos", "tan", "cot", "asin", "acos", "atan",
         "arcsin", "arccos", "arctan", "ln", "log", "sqrt", "abs",
@@ -49,82 +61,250 @@ object WorksheetEngine {
 
     internal data class FnDef(val params: List<String>, val body: String)
 
+    /**
+     * Evaluates strictly [targetId] using:
+     * 1) All global `≡` definitions anywhere on the sheet (above OR below), and
+     * 2) All local `:=` definitions above [targetId] (reusing already computed values when available).
+     * Never re-solves unrelated formula/equation cells on the canvas.
+     */
+    fun evaluateCell(
+        targetId: String,
+        cells: List<CellInput>,
+        domain: NumberDomain = NumberDomain.Real,
+    ): SingleCellResult? {
+        val ordered = sortTopToBottom(cells)
+        val targetIndex = ordered.indexOfFirst { it.id == targetId }
+        if (targetIndex < 0) return null
+        val target = ordered[targetIndex]
+
+        val variables = linkedMapOf<String, String>()
+        val functions = linkedMapOf<String, FnDef>()
+        val definitions = mutableListOf<Definition>()
+
+        // Pass 1: collect all global `≡` definitions from anywhere on the sheet (excluding target itself).
+        for (cell in ordered) {
+            if (cell.id == targetId || cell.isSystem) continue
+            collectDefinition(
+                cell = cell,
+                onlyGlobal = true,
+                variables = variables,
+                functions = functions,
+                definitions = definitions,
+                domain = domain,
+                useCache = true,
+            )
+        }
+
+        // Pass 2: layer local `:=` definitions strictly above targetId.
+        for (idx in 0 until targetIndex) {
+            val cell = ordered[idx]
+            if (cell.isSystem) continue
+            collectDefinition(
+                cell = cell,
+                onlyGlobal = false,
+                variables = variables,
+                functions = functions,
+                definitions = definitions,
+                domain = domain,
+                useCache = true,
+            )
+        }
+
+        // Pass 3: evaluate ONLY the target block itself.
+        val (outcome, graphExprs) = evalTarget(target, variables, functions, definitions, domain)
+
+        // Also keep definitions below target visible in the Vars list (read-only snapshot) without solving them.
+        for (idx in (targetIndex + 1) until ordered.size) {
+            val cell = ordered[idx]
+            if (cell.isSystem) continue
+            val raw = cell.text.trim()
+            if (raw.isEmpty()) continue
+            val fn = FN_ASSIGN.matchEntire(raw)
+            if (fn != null && fn.groupValues[3] == ":=") {
+                val name = fn.groupValues[1]
+                val params = fn.groupValues[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                val body = fn.groupValues[4].trim()
+                val display = cell.cachedExact ?: "$name(${params.joinToString(", ")}) = $body"
+                definitions += Definition(cell.id, name, params, body, display, isGlobal = false)
+            } else {
+                val v = VAR_ASSIGN.matchEntire(raw)
+                if (v != null && v.groupValues[2] == ":=") {
+                    val name = v.groupValues[1]
+                    val rhs = v.groupValues[3].trim()
+                    val display = "$name = ${cell.cachedExact ?: rhs}"
+                    definitions += Definition(cell.id, name, emptyList(), rhs, display, isGlobal = false)
+                }
+            }
+        }
+
+        return SingleCellResult(
+            outcome = outcome,
+            resolvedGraphExprs = graphExprs,
+            definitions = definitions.distinctBy { it.cellId },
+        )
+    }
+
+    /** Full-sheet pass (used by tests & batch checks), supporting both `≡` (global) and `:=` (local). */
     fun evaluateSheet(
         cells: List<CellInput>,
         domain: NumberDomain = NumberDomain.Real,
     ): EvalResult {
-        // Group cells within 18px vertically as same row so left-to-right reads naturally.
-        val ordered = cells.sortedWith(
-            compareBy<CellInput> { kotlin.math.round(it.y / 18f).toInt() }.thenBy { it.x },
-        )
+        val ordered = sortTopToBottom(cells)
         val variables = linkedMapOf<String, String>()
         val functions = linkedMapOf<String, FnDef>()
         val outcomes = linkedMapOf<String, SolveOutcome>()
         val resolvedGraph = linkedMapOf<String, List<String>>()
         val definitions = mutableListOf<Definition>()
 
+        // Pass 1: evaluate all global `≡` definitions first so cells above them can reference them.
         for (cell in ordered) {
+            if (cell.isSystem) continue
+            val raw = cell.text.trim()
+            val isGlobalDef = (FN_ASSIGN.matchEntire(raw)?.groupValues?.get(3) == "≡") ||
+                (VAR_ASSIGN.matchEntire(raw)?.groupValues?.get(2) == "≡")
+            if (!isGlobalDef) continue
+            val (outcome, graphExprs) = evalTarget(cell, variables, functions, definitions, domain)
+            outcomes[cell.id] = outcome
+            if (graphExprs != null) resolvedGraph[cell.id] = graphExprs
+        }
+
+        // Pass 2: walk top-to-bottom for local `:=` definitions and all remaining expressions/systems.
+        for (cell in ordered) {
+            if (cell.id in outcomes) continue
             if (cell.isSystem) {
                 val filled = cell.equations.map { it.trim() }.filter { it.isNotEmpty() }
                 if (filled.size < 2) continue
                 val substituted = filled.map { expand(it, variables, functions) }
                 resolvedGraph[cell.id] = substituted
-                outcomes[cell.id] = MathEngine.solveSystem(substituted)
+                outcomes[cell.id] = MathEngine.solveSystem(substituted, domain)
                 continue
             }
-
             val raw = cell.text.trim()
             if (raw.isEmpty()) continue
-
-            val fnMatch = FN_ASSIGN.matchEntire(raw)
-            if (fnMatch != null) {
-                val name = fnMatch.groupValues[1]
-                val params = fnMatch.groupValues[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                val rhsRaw = fnMatch.groupValues[3].trim()
-                // Capture current sheet variables outside the parameter list (MathCAD lexical scope).
-                val capturedVars = variables.filterKeys { it !in params }
-                val resolvedBody = expand(rhsRaw, capturedVars, functions)
-                functions[name] = FnDef(params, resolvedBody)
-                val sig = "$name(${params.joinToString(", ")}) = $resolvedBody"
-                outcomes[cell.id] = SolveOutcome.Value(exact = sig, decimal = null, latex = sig)
-                if (params.size == 1 && params.single() == "x") {
-                    resolvedGraph[cell.id] = listOf("y = $resolvedBody")
-                }
-                definitions += Definition(cell.id, name, params, rhsRaw, sig)
-                continue
-            }
-
-            val varMatch = VAR_ASSIGN.matchEntire(raw)
-            if (varMatch != null) {
-                val name = varMatch.groupValues[1]
-                if (name.lowercase() in RESERVED) {
-                    outcomes[cell.id] = SolveOutcome.Error("Cannot redefine '$name'", 0, name.length)
-                    continue
-                }
-                val rhsRaw = varMatch.groupValues[2].trim()
-                val substituted = expand(rhsRaw, variables, functions)
-                val outcome = evaluateSingle(substituted, domain)
-                outcomes[cell.id] = outcome
-                val stored = when (outcome) {
-                    is SolveOutcome.Value -> outcome.exact
-                    else -> substituted
-                }
-                variables[name] = stored
-                definitions += Definition(cell.id, name, emptyList(), rhsRaw, "$name = $stored")
-                continue
-            }
-
-            // Regular formula, equation, unit calc, or matrix expression on the worksheet.
-            val substituted = expand(raw, variables, functions)
-            resolvedGraph[cell.id] = listOf(substituted)
-            outcomes[cell.id] = evaluateSingle(substituted, domain)
+            val (outcome, graphExprs) = evalTarget(cell, variables, functions, definitions, domain)
+            outcomes[cell.id] = outcome
+            if (graphExprs != null) resolvedGraph[cell.id] = graphExprs
         }
 
         return EvalResult(
             outcomes = outcomes,
             resolvedGraphExprs = resolvedGraph,
-            definitions = definitions,
+            definitions = definitions.distinctBy { it.cellId },
         )
+    }
+
+    private fun sortTopToBottom(cells: List<CellInput>): List<CellInput> =
+        cells.sortedWith(
+            compareBy<CellInput> { kotlin.math.round(it.y / 18f).toInt() }.thenBy { it.x },
+        )
+
+    private fun collectDefinition(
+        cell: CellInput,
+        onlyGlobal: Boolean,
+        variables: MutableMap<String, String>,
+        functions: MutableMap<String, FnDef>,
+        definitions: MutableList<Definition>,
+        domain: NumberDomain,
+        useCache: Boolean,
+    ) {
+        val raw = cell.text.trim()
+        if (raw.isEmpty()) return
+
+        val fnMatch = FN_ASSIGN.matchEntire(raw)
+        if (fnMatch != null) {
+            val isGlobal = fnMatch.groupValues[3] == "≡"
+            if (isGlobal != onlyGlobal) return
+            val name = fnMatch.groupValues[1]
+            val params = fnMatch.groupValues[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val rhsRaw = fnMatch.groupValues[4].trim()
+            val capturedVars = variables.filterKeys { it !in params }
+            val resolvedBody = expand(rhsRaw, capturedVars, functions)
+            functions[name] = FnDef(params, resolvedBody)
+            val op = if (isGlobal) "≡" else "="
+            val sig = "$name(${params.joinToString(", ")}) $op $resolvedBody"
+            definitions += Definition(cell.id, name, params, rhsRaw, sig, isGlobal = isGlobal)
+            return
+        }
+
+        val varMatch = VAR_ASSIGN.matchEntire(raw)
+        if (varMatch != null) {
+            val isGlobal = varMatch.groupValues[2] == "≡"
+            if (isGlobal != onlyGlobal) return
+            val name = varMatch.groupValues[1]
+            if (name.lowercase() in RESERVED) return
+            val rhsRaw = varMatch.groupValues[3].trim()
+            val stored = if (useCache && !cell.cachedExact.isNullOrBlank()) {
+                cell.cachedExact
+            } else {
+                val substituted = expand(rhsRaw, variables, functions)
+                when (val outcome = evaluateSingle(substituted, domain)) {
+                    is SolveOutcome.Value -> outcome.exact
+                    else -> substituted
+                }
+            }
+            variables[name] = stored
+            val op = if (isGlobal) "≡" else "="
+            definitions += Definition(cell.id, name, emptyList(), rhsRaw, "$name $op $stored", isGlobal = isGlobal)
+        }
+    }
+
+    private fun evalTarget(
+        cell: CellInput,
+        variables: MutableMap<String, String>,
+        functions: MutableMap<String, FnDef>,
+        definitions: MutableList<Definition>,
+        domain: NumberDomain,
+    ): Pair<SolveOutcome, List<String>?> {
+        if (cell.isSystem) {
+            val filled = cell.equations.map { it.trim() }.filter { it.isNotEmpty() }
+            if (filled.size < 2) {
+                return SolveOutcome.Error("System needs at least 2 equations", 0, 0) to null
+            }
+            val substituted = filled.map { expand(it, variables, functions) }
+            return MathEngine.solveSystem(substituted, domain) to substituted
+        }
+
+        val raw = cell.text.trim()
+        if (raw.isEmpty()) return SolveOutcome.Error("Empty expression", 0, 0) to null
+
+        val fnMatch = FN_ASSIGN.matchEntire(raw)
+        if (fnMatch != null) {
+            val name = fnMatch.groupValues[1]
+            val params = fnMatch.groupValues[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val isGlobal = fnMatch.groupValues[3] == "≡"
+            val rhsRaw = fnMatch.groupValues[4].trim()
+            val capturedVars = variables.filterKeys { it !in params }
+            val resolvedBody = expand(rhsRaw, capturedVars, functions)
+            functions[name] = FnDef(params, resolvedBody)
+            val op = if (isGlobal) "≡" else "="
+            val sig = "$name(${params.joinToString(", ")}) $op $resolvedBody"
+            val graphExpr = if (params.size == 1 && params.single() == "x") listOf("y = $resolvedBody") else null
+            definitions += Definition(cell.id, name, params, rhsRaw, sig, isGlobal = isGlobal)
+            return SolveOutcome.Value(exact = sig, decimal = null, latex = sig) to graphExpr
+        }
+
+        val varMatch = VAR_ASSIGN.matchEntire(raw)
+        if (varMatch != null) {
+            val name = varMatch.groupValues[1]
+            if (name.lowercase() in RESERVED) {
+                return SolveOutcome.Error("Cannot redefine '$name'", 0, name.length) to null
+            }
+            val isGlobal = varMatch.groupValues[2] == "≡"
+            val rhsRaw = varMatch.groupValues[3].trim()
+            val substituted = expand(rhsRaw, variables, functions)
+            val outcome = evaluateSingle(substituted, domain)
+            val stored = when (outcome) {
+                is SolveOutcome.Value -> outcome.exact
+                else -> substituted
+            }
+            variables[name] = stored
+            val op = if (isGlobal) "≡" else "="
+            definitions += Definition(cell.id, name, emptyList(), rhsRaw, "$name $op $stored", isGlobal = isGlobal)
+            return outcome to null
+        }
+
+        val substituted = expand(raw, variables, functions)
+        return evaluateSingle(substituted, domain) to listOf(substituted)
     }
 
     /** Evaluates one substituted expression using Units -> Matrix -> CAS (Real or Complex). */
@@ -205,13 +385,15 @@ object WorksheetEngine {
                 while (i < input.length && (input[i].isLetterOrDigit() || input[i] == '_')) i++
                 val token = input.substring(start, i)
                 val replacement = variables[token]
-                // Do not substitute a variable name if followed by '(' (it's a function call)
-                // or if preceded by a digit and the token is a unit in a quantity like `5m` when m isn't defined.
                 val followedByCall = i < input.length && input[i] == '('
                 if (replacement != null && !followedByCall) {
+                    val precededByFactor = start > 0 && (input[start - 1].isDigit() || input[start - 1] == ')')
+                    if (precededByFactor) sb.append('*')
                     val needsParens = !replacement.startsWith("[") && replacement.any { it in "+-*/^ " }
                     if (needsParens) sb.append('(').append(replacement).append(')')
                     else sb.append(replacement)
+                    val followedByFactor = i < input.length && (input[i].isLetterOrDigit() || input[i] == '(')
+                    if (followedByFactor) sb.append('*')
                 } else {
                     sb.append(token)
                 }
