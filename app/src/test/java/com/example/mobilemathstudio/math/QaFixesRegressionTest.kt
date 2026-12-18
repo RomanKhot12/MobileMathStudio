@@ -108,6 +108,35 @@ class QaFixesRegressionTest {
     }
 
     @Test
+    fun implicitMultiplicationSplitsImaginaryUnitFromVariablesAndSubscripts() {
+        assertEquals("i*z_1", SymjaEngine.splitImaginaryProducts("i z_1"))
+        assertEquals("i*z_1", SymjaEngine.splitImaginaryProducts("iz_1"))
+        assertEquals("i*x_2", SymjaEngine.splitImaginaryProducts("i x_2"))
+        assertEquals("i*a_n", SymjaEngine.splitImaginaryProducts("i a_n"))
+        assertEquals("i*x", SymjaEngine.splitImaginaryProducts("i x"))
+        assertEquals("i*x", SymjaEngine.splitImaginaryProducts("ix"))
+        assertEquals("z_1*i", SymjaEngine.splitImaginaryProducts("z_1 i"))
+        assertEquals("x*i", SymjaEngine.splitImaginaryProducts("x i"))
+        // Real function names & constants must stay completely intact
+        assertEquals("sin(x)", SymjaEngine.splitImaginaryProducts("sin(x)"))
+        assertEquals("sinh(x)", SymjaEngine.splitImaginaryProducts("sinh(x)"))
+        assertEquals("pi", SymjaEngine.splitImaginaryProducts("pi"))
+        assertEquals("ln(x)", SymjaEngine.splitImaginaryProducts("ln(x)"))
+        assertEquals("lim(x, 0)", SymjaEngine.splitImaginaryProducts("lim(x, 0)"))
+        assertEquals("min(x, 1)", SymjaEngine.splitImaginaryProducts("min(x, 1)"))
+
+        // Exact space-separated LaTeX system: `i z_1 - (1 - i)z_2 = 5i`
+        val imported = LatexImporter.import(
+            "\\begin{cases} (1 + i)z_1 + 2z_2 = 3 - i \\\\ i z_1 - (1 - i)z_2 = 5i \\end{cases}",
+        )
+        val eqs = imported.documents.map { it.toLinear() }
+        val outcome = MathEngine.solveSystem(eqs, domain = NumberDomain.Complex)
+        assertTrue("eqs=$eqs → $outcome", outcome is SolveOutcome.Solutions)
+        val lines = (outcome as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") }
+        assertEquals(listOf("z_1=2+i", "z_2=1-2i"), lines)
+    }
+
+    @Test
     fun complexDiagonalSystemSolvesWithBothZ1Z2AndX1X2AndUnicodeSubscripts() {
         val variants = listOf(
             Triple(

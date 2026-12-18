@@ -959,31 +959,49 @@ object SymjaEngine {
         "sin", "cos", "tan", "cot", "asin", "acos", "atan",
         "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
         "ln", "log", "sqrt", "abs", "exp", "lim", "sum",
+        "min", "max", "in", "int", "inv",
         "integral", "infinity", "pi", "im", "re", "arg",
     )
 
-    private fun splitImaginaryProducts(raw: String): String {
-        val sb = StringBuilder()
+    // Space-separated implicit products with the imaginary unit `i`:
+    //   forward: `i z_1`, `i x`, `i (x+1)`, `i 2`, `i √2` -> `i*...`
+    //   reverse: `z_1 i`, `x i`, `a_n i`, `(x+1) i`       -> `...*i`
+    private val I_SPACE_RIGHT = Regex("""(?<![A-Za-z0-9_])([iI])\s+(?=[A-Za-z0-9(√\[])""")
+    private val LEFT_SPACE_I = Regex("""(?<=[A-Za-z0-9_)\]])\s+([iI])(?![A-Za-z0-9_])""")
+
+    internal fun splitImaginaryProducts(raw: String): String {
+        var spaced = I_SPACE_RIGHT.replace(raw) { "${it.groupValues[1]}*" }
+        spaced = LEFT_SPACE_I.replace(spaced) { "*${it.groupValues[1]}" }
+        val sb = StringBuilder(spaced.length + 8)
         var i = 0
-        while (i < raw.length) {
-            val c = raw[i]
-            val boundary = i == 0 || !raw[i - 1].isLetter()
+        while (i < spaced.length) {
+            val c = spaced[i]
+            val boundary = i == 0 || !spaced[i - 1].isLetter()
             if (boundary && (c == 'i' || c == 'I')) {
                 var j = i + 1
-                while (j < raw.length && (raw[j].isLetterOrDigit() || raw[j] == '_')) j++
-                val token = raw.substring(i, j)
+                while (j < spaced.length && (spaced[j].isLetterOrDigit() || spaced[j] == '_' || spaced[j] == '{' || spaced[j] == '}')) {
+                    if (spaced[j] == '{' || spaced[j] == '}') {
+                        if (j > i + 1 && spaced[j - 1] == '_' || spaced.substring(i, j).contains('{')) {
+                            j++
+                            continue
+                        }
+                        break
+                    }
+                    j++
+                }
+                val token = spaced.substring(i, j)
                 if (token.lowercase() in RESERVED_WORDS) {
                     sb.append(token)
                     i = j
                     continue
                 }
-                if (j > i + 1 && raw[i + 1].isLetter()) {
-                    sb.append(c).append('*').append(raw.substring(i + 1, j))
+                if (j > i + 1 && spaced[i + 1].isLetter()) {
+                    sb.append(c).append('*').append(spaced.substring(i + 1, j))
                     i = j
                     continue
                 }
-                val next = raw.getOrNull(i + 1)
-                if (next != null && (next.isDigit() || next == '(')) {
+                val next = spaced.getOrNull(i + 1)
+                if (next != null && (next.isDigit() || next == '(' || next == '√')) {
                     sb.append(c).append('*')
                     i++
                     continue
