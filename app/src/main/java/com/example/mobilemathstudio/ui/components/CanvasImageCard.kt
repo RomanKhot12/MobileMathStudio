@@ -4,31 +4,47 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.example.mobilemathstudio.ui.theme.PixelExpressiveIconButton
 import com.example.mobilemathstudio.ui.theme.PixelExpressiveMenuPill
 import com.example.mobilemathstudio.ui.theme.PixelLoadingIndicator
 import com.example.mobilemathstudio.ui.theme.pixelCookie6Shape
+import kotlinx.coroutines.launch
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -136,6 +152,7 @@ fun CanvasImageContent(
     aspectRatio: Float,
     showResizeHandle: Boolean,
     onResizeDeltaDp: (Float) -> Unit,
+    onResizeHandleBounds: (LayoutCoordinates?) -> Unit = {},
     zoom: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
@@ -221,12 +238,16 @@ fun CanvasImageContent(
             }
         }
 
+        LaunchedEffect(showResizeHandle) {
+            if (!showResizeHandle) onResizeHandleBounds(null)
+        }
         if (showResizeHandle) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(6.dp)
                     .size(if (pixel) 32.dp else 28.dp)
+                    .onGloballyPositioned { onResizeHandleBounds(it) }
                     .clip(handleShape)
                     .background(handleBg.copy(alpha = if (pixel) 0.96f else 0.92f))
                     .semantics { contentDescription = resizeCd }
@@ -253,6 +274,7 @@ fun CanvasImageContent(
 
 @Composable
 fun ImageContextMenu(
+    onFullscreen: () -> Unit,
     onResetSize: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -262,6 +284,14 @@ fun ImageContextMenu(
     val scheme = MaterialTheme.colorScheme
     if (pixel) {
         PixelExpressiveMenuPill(modifier = modifier) {
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Fullscreen,
+                contentDescription = stringResource(R.string.image_fullscreen),
+                tint = scheme.primary,
+                onClick = onFullscreen,
+                size = 38.dp,
+                iconSize = 20.dp,
+            )
             PixelExpressiveIconButton(
                 icon = Icons.Rounded.RestartAlt,
                 contentDescription = stringResource(R.string.image_reset_size),
@@ -281,25 +311,32 @@ fun ImageContextMenu(
         }
         return
     }
-    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
-    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
-    val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
-    val shape = RoundedCornerShape(if (pixel) 24.dp else 12.dp)
-    val pop = remember { androidx.compose.animation.core.Animatable(if (pixel) 0.92f else 1f) }
-    val motionOn = LocalAnimationsEnabled.current
-    LaunchedEffect(pixel, motionOn) {
-        if (pixel) pop.animateTo(1f, PixelMotion.spatial(motionOn))
-    }
+    val tint = if (dark) WinTextPrimary else WinLightTextPrimary
+    val danger = if (dark) WinDanger else WinLightDanger
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
-            .then(if (pixel) Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value } else Modifier)
             .background(bg, shape)
-            .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
+            .border(1.dp, border, shape)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .pressableScale(onClick = onFullscreen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Fullscreen,
+                contentDescription = stringResource(R.string.image_fullscreen),
+                tint = tint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .size(36.dp)
@@ -325,6 +362,189 @@ fun ImageContextMenu(
                 tint = danger,
                 modifier = Modifier.size(18.dp),
             )
+        }
+    }
+}
+
+/**
+ * Fullscreen image viewer with smooth pinch-to-zoom, pan, double-tap zoom,
+ * tap-outside dismiss, and Material 3 Expressive open/close spring animation on `graphicsLayer`.
+ */
+@Composable
+fun ImageFullscreenOverlay(
+    uri: String,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val dark = LocalIsDarkTheme.current
+    val scheme = MaterialTheme.colorScheme
+    val motionOn = LocalAnimationsEnabled.current
+    val scope = rememberCoroutineScope()
+
+    var bitmap by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
+    var failed by remember(uri) { mutableStateOf(false) }
+    LaunchedEffect(uri) {
+        failed = false
+        val loaded = CanvasImageStorage.loadBitmap(context, uri)
+        bitmap = loaded
+        failed = loaded == null
+    }
+
+    var scale by remember(uri) { mutableStateOf(1f) }
+    var offset by remember(uri) { mutableStateOf(Offset.Zero) }
+    var closing by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(if (motionOn) 0f else 1f) }
+
+    LaunchedEffect(Unit) {
+        if (motionOn) {
+            progress.animateTo(1f, PixelMotion.spatial(true))
+        } else {
+            progress.snapTo(1f)
+        }
+    }
+
+    fun dismissSmoothly() {
+        if (closing) return
+        closing = true
+        if (!motionOn) {
+            onClose()
+            return
+        }
+        scope.launch {
+            progress.animateTo(0f, PixelMotion.fastSpatial(true))
+            onClose()
+        }
+    }
+
+    BackHandler(onBack = ::dismissSmoothly)
+
+    val scrimColor = if (pixel) {
+        scheme.scrim.copy(alpha = 0.88f * progress.value.coerceIn(0f, 1f))
+    } else {
+        Color.Black.copy(alpha = 0.86f * progress.value.coerceIn(0f, 1f))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(scrimColor)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { if (scale <= 1.05f) dismissSmoothly() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        val loaded = bitmap
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 56.dp)
+                .graphicsLayer {
+                    val p = progress.value
+                    val enterScale = 0.86f + 0.14f * p
+                    scaleX = enterScale * scale
+                    scaleY = enterScale * scale
+                    translationX = offset.x
+                    translationY = offset.y
+                    alpha = p.coerceIn(0f, 1f)
+                }
+                .pointerInput(uri) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                        scale = nextScale
+                        offset = if (nextScale <= 1.02f) {
+                            Offset.Zero
+                        } else {
+                            Offset(
+                                x = (offset.x + pan.x).coerceIn(-1200f, 1200f),
+                                y = (offset.y + pan.y).coerceIn(-1200f, 1200f),
+                            )
+                        }
+                    }
+                }
+                .pointerInput(uri) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (scale > 1.2f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 2.4f
+                            }
+                        },
+                        onTap = {
+                            if (scale <= 1.05f) dismissSmoothly()
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                loaded != null -> {
+                    Image(
+                        bitmap = loaded,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(if (pixel) 24.dp else 12.dp)),
+                    )
+                }
+                failed -> {
+                    Text(
+                        text = stringResource(R.string.image_load_error),
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                else -> {
+                    if (pixel) {
+                        PixelLoadingIndicator(color = scheme.primaryContainer, size = 34.dp)
+                    } else {
+                        CircularProgressIndicator(color = Color.White)
+                    }
+                }
+            }
+        }
+
+        if (pixel) {
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.image_close),
+                tint = scheme.onSurface,
+                containerColor = scheme.surfaceContainerHigh,
+                onClick = ::dismissSmoothly,
+                size = 44.dp,
+                iconSize = 22.dp,
+                restCorner = 22.dp,
+                pressedCorner = 12.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(14.dp)
+                    .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) },
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(14.dp)
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(if (dark) Color(0xE61C1C1E) else WinLightCardTop.copy(alpha = 0.94f))
+                    .pressableScale(onClick = ::dismissSmoothly),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.image_close),
+                    tint = if (dark) WinTextPrimary else WinLightTextPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

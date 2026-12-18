@@ -178,6 +178,8 @@
     <string name="graph_delete_action">Delete graph</string>
 
     <string name="cd_insert_image">Insert image</string>
+    <string name="image_fullscreen">Fullscreen image</string>
+    <string name="image_close">Close image</string>
     <string name="image_delete">Delete image</string>
     <string name="image_reset_size">Reset size</string>
     <string name="image_load_error">Image unavailable</string>

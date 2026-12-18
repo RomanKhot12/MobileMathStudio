@@ -22,23 +22,27 @@ import com.example.mobilemathstudio.settings.PixelPalette
 enum class PixelKeyGroup { Digit, Operator, Science, Confirm, Utility, Danger }
 
 internal fun pixelKeyGroup(role: KeyRole, label: String): PixelKeyGroup {
-    val parens = label in setOf("(", ")", "()", "[", "]")
+    if (label == "=") return PixelKeyGroup.Confirm
+    val singleLetter = label.codePointCount(0, label.length) == 1 &&
+        Character.isLetter(label.codePointAt(0)) &&
+        label !in setOf("π", "e", "i", "𝑖", "𝑥", "𝑦", "Σ")
     return when {
         role == KeyRole.Danger -> PixelKeyGroup.Danger
         role == KeyRole.Confirm || role == KeyRole.Primary -> PixelKeyGroup.Confirm
-        role == KeyRole.Template || role == KeyRole.Function || parens -> PixelKeyGroup.Science
-        role == KeyRole.Operator -> PixelKeyGroup.Operator
+        singleLetter || role == KeyRole.Digit -> PixelKeyGroup.Digit
         role == KeyRole.Utility -> PixelKeyGroup.Utility
+        role == KeyRole.Template || role == KeyRole.Function -> PixelKeyGroup.Science
+        role == KeyRole.Operator -> PixelKeyGroup.Operator
         else -> PixelKeyGroup.Digit
     }
 }
 
 fun pixelKeyFill(group: PixelKeyGroup, scheme: ColorScheme): Color = when (group) {
-    PixelKeyGroup.Digit -> scheme.surfaceContainerLow
+    PixelKeyGroup.Digit -> scheme.surfaceContainerHighest
     PixelKeyGroup.Operator -> scheme.secondaryContainer
-    PixelKeyGroup.Science -> scheme.tertiaryContainer
+    PixelKeyGroup.Science -> scheme.secondaryContainer
     PixelKeyGroup.Confirm -> scheme.primary
-    PixelKeyGroup.Utility -> scheme.surfaceContainerHigh
+    PixelKeyGroup.Utility -> scheme.tertiaryContainer
     PixelKeyGroup.Danger -> scheme.errorContainer
 }
 
@@ -74,9 +78,9 @@ fun pixelGraphChrome(scheme: ColorScheme, dark: Boolean): PixelGraphChrome {
 fun pixelKeyInk(group: PixelKeyGroup, scheme: ColorScheme): Color = when (group) {
     PixelKeyGroup.Digit -> scheme.onSurface
     PixelKeyGroup.Operator -> scheme.onSecondaryContainer
-    PixelKeyGroup.Science -> scheme.onTertiaryContainer
+    PixelKeyGroup.Science -> scheme.onSecondaryContainer
     PixelKeyGroup.Confirm -> scheme.onPrimary
-    PixelKeyGroup.Utility -> scheme.onSurface
+    PixelKeyGroup.Utility -> scheme.onTertiaryContainer
     PixelKeyGroup.Danger -> scheme.onErrorContainer
 }
 

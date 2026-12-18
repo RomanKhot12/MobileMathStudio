@@ -1,9 +1,15 @@
 package com.example.mobilemathstudio.ui.theme
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,7 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.example.mobilemathstudio.settings.DesignStyle
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -142,7 +153,8 @@ fun <T> PixelConnectedButtonGroup(
 }
 
 /**
- * Material 3 Expressive Switch with a crisp Rounded check icon inside the thumb when on.
+ * Material 3 Expressive Switch with a crisp Rounded check icon inside the thumb
+ * and subtle spatial spring bounce on state toggle.
  */
 @Composable
 fun PixelExpressiveSwitch(
@@ -151,10 +163,25 @@ fun PixelExpressiveSwitch(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val animations = LocalAnimationsEnabled.current
+    val view = LocalView.current
+    val bounce = remember { Animatable(1f) }
+    LaunchedEffect(checked) {
+        if (animations) {
+            bounce.snapTo(0.92f)
+            bounce.animateTo(1f, PixelMotion.fastSpatial(true))
+        }
+    }
     Switch(
         checked = checked,
-        onCheckedChange = onCheckedChange,
-        modifier = modifier,
+        onCheckedChange = {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onCheckedChange(it)
+        },
+        modifier = modifier.graphicsLayer {
+            scaleX = bounce.value
+            scaleY = bounce.value
+        },
         colors = SwitchDefaults.colors(
             checkedThumbColor = scheme.onPrimary,
             checkedTrackColor = scheme.primary,
@@ -210,6 +237,7 @@ fun PixelExpressiveIconButton(
     pressedCorner: Dp = 10.dp,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val animations = LocalAnimationsEnabled.current
     val view = LocalView.current
     val interaction = remember { MutableInteractionSource() }
@@ -220,9 +248,18 @@ fun PixelExpressiveIconButton(
         label = "pixel-icon-corner",
     )
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
+        targetValue = if (pressed) 0.88f else 1f,
         animationSpec = PixelMotion.fastSpatial(animations),
         label = "pixel-icon-scale",
+    )
+    val bg by animateColorAsState(
+        targetValue = if (pressed) {
+            if (containerColor == Color.Transparent) scheme.secondaryContainer else scheme.primaryContainer
+        } else {
+            containerColor
+        },
+        animationSpec = PixelMotion.effects(animations),
+        label = "pixel-icon-bg",
     )
     Box(
         modifier = modifier
@@ -232,7 +269,7 @@ fun PixelExpressiveIconButton(
                 scaleY = scale
             }
             .clip(RoundedCornerShape(corner))
-            .background(containerColor)
+            .background(bg)
             .semantics {
                 this.contentDescription = contentDescription
                 this.role = Role.Button
@@ -259,7 +296,7 @@ fun PixelExpressiveIconButton(
 /**
  * Unified Material 3 Expressive floating context menu capsule:
  * pure tonal `surfaceContainerHighest` elevation (no shadows, no borders, no glass),
- * `28.dp` capsule corners, and spatial spring entrance via `graphicsLayer`.
+ * `28.dp` capsule corners, and expressive spring scale + rise + fade on `graphicsLayer`.
  */
 @Composable
 fun PixelExpressiveMenuPill(
@@ -268,7 +305,7 @@ fun PixelExpressiveMenuPill(
 ) {
     val scheme = MaterialTheme.colorScheme
     val motionOn = LocalAnimationsEnabled.current
-    val pop = remember { Animatable(if (motionOn) 0.88f else 1f) }
+    val pop = remember { Animatable(if (motionOn) 0f else 1f) }
     LaunchedEffect(motionOn) {
         if (motionOn) {
             pop.animateTo(1f, PixelMotion.spatial(true))
@@ -280,9 +317,12 @@ fun PixelExpressiveMenuPill(
     Row(
         modifier = modifier
             .graphicsLayer {
-                scaleX = pop.value
-                scaleY = pop.value
-                alpha = ((pop.value - 0.88f) / 0.12f).coerceIn(0f, 1f)
+                val p = pop.value
+                val s = 0.84f + 0.16f * p
+                scaleX = s
+                scaleY = s
+                translationY = (1f - p) * 14f
+                alpha = p.coerceIn(0f, 1f)
             }
             .clip(shape)
             .background(scheme.surfaceContainerHighest)
@@ -291,4 +331,77 @@ fun PixelExpressiveMenuPill(
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
+}
+
+/**
+ * Unified corner "Expand to fullscreen" action button for selected Image and Graph cards.
+ * Reports its layout bounds via [onBounds] so the canvas gesture detector never steals taps.
+ */
+@Composable
+fun CornerFullscreenButton(
+    visible: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+    onBounds: (LayoutCoordinates?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
+    val accent = LocalAccentColor.current
+    val animations = LocalAnimationsEnabled.current
+    LaunchedEffect(visible) {
+        if (!visible) onBounds(null)
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(
+            initialScale = 0.65f,
+            animationSpec = PixelMotion.spatial(animations),
+        ) + fadeIn(animationSpec = PixelMotion.effects(animations)),
+        exit = scaleOut(
+            targetScale = 0.65f,
+            animationSpec = PixelMotion.fastSpatial(animations),
+        ) + fadeOut(animationSpec = PixelMotion.effects(animations)),
+        modifier = modifier,
+    ) {
+        if (pixel) {
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Fullscreen,
+                contentDescription = contentDescription,
+                tint = scheme.onPrimaryContainer,
+                containerColor = scheme.primaryContainer,
+                onClick = onClick,
+                size = 34.dp,
+                iconSize = 19.dp,
+                restCorner = 17.dp,
+                pressedCorner = 9.dp,
+                modifier = Modifier.onGloballyPositioned { onBounds(it) },
+            )
+        } else {
+            val view = LocalView.current
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .onGloballyPositioned { onBounds(it) }
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(accent.copy(alpha = 0.92f))
+                    .semantics {
+                        this.contentDescription = contentDescription
+                        this.role = Role.Button
+                    }
+                    .clickable {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onClick()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Fullscreen,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
 }

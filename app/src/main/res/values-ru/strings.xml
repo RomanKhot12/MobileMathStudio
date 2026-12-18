@@ -177,6 +177,8 @@
     <string name="graph_delete_action">Удалить график</string>
 
     <string name="cd_insert_image">Вставить картинку</string>
+    <string name="image_fullscreen">Открыть на весь экран</string>
+    <string name="image_close">Закрыть изображение</string>
     <string name="image_delete">Удалить картинку</string>
     <string name="image_reset_size">Сбросить размер</string>
     <string name="image_load_error">Изображение недоступно</string>

@@ -1,12 +1,18 @@
 package com.example.mobilemathstudio.ui.keyboard
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +81,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -234,7 +241,7 @@ fun MathKeyboard(
                 if (pixel) Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 else Modifier,
             )
-            .background(if (pixel) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
+            .background(if (pixel) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent)
             .onGloballyPositioned { coords ->
                 hostCoords = coords
                 val measured = coords.size.height.toFloat()
@@ -351,24 +358,60 @@ fun MathKeyboard(
                     ),
                 verticalArrangement = Arrangement.spacedBy(KeyGap),
             ) {
-                KeyboardPage(
-                    layer = layer,
-                    script = script,
-                    nestedSlot = nestedSlot,
-                    accent = accent,
-                    dark = dark,
-                    glassLook = glassEnabled,
-                    registry = glassRegistry,
-                    hostCoords = hostCoords,
-                    scrollOffsetPx = scrollState.value,
-                    canUndo = canUndo,
-                    canRedo = canRedo,
-                    screenWidthPx = screenWidthPx,
-                    onAction = { dispatch(it) },
-                    onFlyout = { flyoutVisual = it },
-                    complex = numberDomain == com.example.mobilemathstudio.settings.NumberDomain.Complex,
-                    overlayCoords = overlayCoords,
-                )
+                val complexNow = numberDomain == com.example.mobilemathstudio.settings.NumberDomain.Complex
+                if (pixel && animationsEnabled) {
+                    AnimatedContent(
+                        targetState = Triple(layer, script, complexNow),
+                        transitionSpec = {
+                            (fadeIn(PixelMotion.effects(true)) + scaleIn(
+                                initialScale = 0.965f,
+                                animationSpec = PixelMotion.fastSpatial(true),
+                            )) togetherWith (fadeOut(PixelMotion.effects(true)) + scaleOut(
+                                targetScale = 0.965f,
+                                animationSpec = PixelMotion.fastSpatial(true),
+                            ))
+                        },
+                        label = "pixel-keyboard-layer",
+                    ) { (activeLayer, activeScript, activeComplex) ->
+                        KeyboardPage(
+                            layer = activeLayer,
+                            script = activeScript,
+                            nestedSlot = nestedSlot,
+                            accent = accent,
+                            dark = dark,
+                            glassLook = glassEnabled,
+                            registry = glassRegistry,
+                            hostCoords = hostCoords,
+                            scrollOffsetPx = scrollState.value,
+                            canUndo = canUndo,
+                            canRedo = canRedo,
+                            screenWidthPx = screenWidthPx,
+                            onAction = { dispatch(it) },
+                            onFlyout = { flyoutVisual = it },
+                            complex = activeComplex,
+                            overlayCoords = overlayCoords,
+                        )
+                    }
+                } else {
+                    KeyboardPage(
+                        layer = layer,
+                        script = script,
+                        nestedSlot = nestedSlot,
+                        accent = accent,
+                        dark = dark,
+                        glassLook = glassEnabled,
+                        registry = glassRegistry,
+                        hostCoords = hostCoords,
+                        scrollOffsetPx = scrollState.value,
+                        canUndo = canUndo,
+                        canRedo = canRedo,
+                        screenWidthPx = screenWidthPx,
+                        onAction = { dispatch(it) },
+                        onFlyout = { flyoutVisual = it },
+                        complex = complexNow,
+                        overlayCoords = overlayCoords,
+                    )
+                }
             }
         }
 
@@ -412,6 +455,7 @@ private fun KeyboardPage(
     complex: Boolean = false,
     overlayCoords: LayoutCoordinates? = null,
 ) {
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
     val rows = remember(layer, script, complex) {
         when (layer) {
             KeyboardLayer.Standard -> KeyboardLayouts.standard(complex = complex)
@@ -419,10 +463,21 @@ private fun KeyboardPage(
             KeyboardLayer.Letters -> KeyboardLayouts.letters(script)
         }
     }
-    val rowGap = if (layer == KeyboardLayer.Letters) 4.dp else KeyGap
-    Column(verticalArrangement = Arrangement.spacedBy(KeyGap)) {
+    val rowGap = when {
+        layer == KeyboardLayer.Letters && pixel -> 5.dp
+        layer == KeyboardLayer.Letters -> 4.dp
+        pixel -> 7.dp
+        else -> KeyGap
+    }
+    val verticalGap = if (pixel) 7.dp else KeyGap
+    Column(verticalArrangement = Arrangement.spacedBy(verticalGap)) {
                 rows.forEachIndexed { rowIndex, row ->
-                    val compactKeyHeight = if (layer == KeyboardLayer.Letters && rowIndex == 0) 40.dp else KeyHeight
+                    val compactKeyHeight = when {
+                        layer == KeyboardLayer.Letters && rowIndex == 0 -> if (pixel) 42.dp else 40.dp
+                        layer == KeyboardLayer.Letters && pixel -> 45.dp
+                        pixel -> 48.dp
+                        else -> KeyHeight
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(rowGap),
@@ -448,6 +503,7 @@ private fun KeyboardPage(
                                 highlightImaginary = complex && (key.label == "𝑖" || key.label == "i"),
                                 overlayCoords = overlayCoords,
                                 keyHeight = compactKeyHeight,
+                                compactLabel = layer == KeyboardLayer.Letters && rowIndex == 0,
                             )
                         }
                         if (layer == KeyboardLayer.Letters && rowIndex == rows.lastIndex) {
@@ -750,30 +806,33 @@ private fun RowScope.MathKey(
     highlightImaginary: Boolean = false,
     overlayCoords: LayoutCoordinates? = null,
     keyHeight: androidx.compose.ui.unit.Dp = KeyHeight,
+    compactLabel: Boolean = false,
 ) {
     val keyKind = keyRole(spec)
     val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
     val scheme = MaterialTheme.colorScheme
     val pixelGroup = pixelKeyGroup(keyKind, spec.label)
-    val isEqualsKey = spec.label == "="
-    val pixelFillTarget = if (pixel && isEqualsKey) {
-        scheme.primaryContainer
+    val animationsEnabled = LocalAnimationsEnabled.current
+    var pressed by remember { mutableStateOf(false) }
+    val basePixelFill = pixelKeyFill(pixelGroup, scheme)
+    val pixelFillTarget = if (pixel && pressed) {
+        if (pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Confirm) {
+            lerp(basePixelFill, scheme.onPrimary, 0.16f)
+        } else {
+            lerp(basePixelFill, scheme.primaryContainer, 0.38f)
+        }
     } else {
-        pixelKeyFill(pixelGroup, scheme)
+        basePixelFill
     }
-    val pixelInkTarget = if (pixel && isEqualsKey) {
-        scheme.onPrimaryContainer
-    } else {
-        pixelKeyInk(pixelGroup, scheme)
-    }
+    val pixelInkTarget = pixelKeyInk(pixelGroup, scheme)
     val pixelFill by animateColorAsState(
         targetValue = pixelFillTarget,
-        animationSpec = PixelMotion.effects(LocalAnimationsEnabled.current),
+        animationSpec = PixelMotion.effects(animationsEnabled),
         label = "pixel-key-fill",
     )
     val pixelInk by animateColorAsState(
         targetValue = pixelInkTarget,
-        animationSpec = PixelMotion.effects(LocalAnimationsEnabled.current),
+        animationSpec = PixelMotion.effects(animationsEnabled),
         label = "pixel-key-ink",
     )
     val colors = remember(keyKind, accent, dark, glassLook) {
@@ -803,20 +862,18 @@ private fun RowScope.MathKey(
     val view = LocalView.current
     val density = LocalDensity.current
     val keyRadiusPx = with(density) { KeyRadius.toPx() }
-    val animationsEnabled = LocalAnimationsEnabled.current
     val keyScope = rememberCoroutineScope()
     val hasFlyout = spec.flyout.isNotEmpty()
     val currentClick by rememberUpdatedState(onClick)
     val currentLongPress by rememberUpdatedState(onLongPress)
     val currentPick by rememberUpdatedState(onFlyoutPick)
     val currentVisual by rememberUpdatedState(onFlyoutVisual)
-    var pressed by remember { mutableStateOf(false) }
     var flyoutOpen by remember { mutableStateOf(false) }
     var keyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val press by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = if (pixel) {
-            PixelMotion.effects(animationsEnabled)
+            PixelMotion.fastSpatial(animationsEnabled)
         } else {
             Motion.effects(animationsEnabled, durationMillis = if (pressed) 40 else 140)
         },
@@ -934,7 +991,7 @@ private fun RowScope.MathKey(
                 }
             }
             .graphicsLayer {
-                val squeeze = if (pixel) 0.07f else 0.05f
+                val squeeze = if (pixel) 0.085f else 0.05f
                 val s = if (animationsEnabled) 1f - squeeze * press else 1f
                 scaleX = s
                 scaleY = s
@@ -1013,13 +1070,19 @@ private fun RowScope.MathKey(
         contentAlignment = Alignment.Center,
     ) {
         Box(modifier = Modifier.alpha(if (enabled) 1f else 0.38f)) {
-            KeyContent(spec, keyKind, keyInk, tabular = pixel)
+            KeyContent(spec, keyKind, keyInk, tabular = pixel, compactLabel = compactLabel)
         }
     }
 }
 
 @Composable
-private fun KeyContent(spec: KeySpec, role: KeyRole, color: Color, tabular: Boolean = false) {
+private fun KeyContent(
+    spec: KeySpec,
+    role: KeyRole,
+    color: Color,
+    tabular: Boolean = false,
+    compactLabel: Boolean = false,
+) {
     when (spec.icon) {
         KeyIcon.None -> {
             val label = spec.label
@@ -1031,6 +1094,7 @@ private fun KeyContent(spec: KeySpec, role: KeyRole, color: Color, tabular: Bool
                 color = color,
                 tabular = tabular,
                 size = when {
+                    compactLabel -> 17.sp
                     role == KeyRole.Digit -> 22.sp
                     role == KeyRole.Operator -> if (label.length > 1) 18.sp else 22.sp
                     role == KeyRole.Utility -> 15.sp
@@ -1297,11 +1361,13 @@ private fun ComparisonFlyoutRow(
 
     val frame = modifier
         .graphicsLayer {
-            alpha = appear.value.coerceIn(0f, 1f)
+            val p = appear.value
+            alpha = p.coerceIn(0f, 1f)
             if (pixel) {
-                val popScale = 0.90f + 0.10f * appear.value
+                val popScale = 0.86f + 0.14f * p
                 scaleX = popScale
                 scaleY = popScale
+                translationY = (1f - p) * 12f
             }
         }
         .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
@@ -1450,12 +1516,12 @@ private fun LayoutPageButton(
         else R.string.cd_keyboard_layer_next,
     )
     val fill = when {
-        pixel -> scheme.surfaceContainerHigh
+        pixel -> scheme.tertiaryContainer
         dark -> Color.White.copy(alpha = 0.10f)
         else -> Color.White.copy(alpha = 0.70f)
     }
     val ink = when {
-        pixel -> scheme.onSurface
+        pixel -> scheme.onTertiaryContainer
         dark -> WinTextPrimary
         else -> WinLightTextPrimary
     }
@@ -1644,14 +1710,14 @@ fun KeyboardChevron(
                     rotationZ = rotation
                 }
                 .clip(RoundedCornerShape(corner))
-                .background(scheme.surfaceContainerHigh)
+                .background(scheme.tertiaryContainer)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
-                tint = scheme.onSurface,
+                tint = scheme.onTertiaryContainer,
                 modifier = Modifier.size(22.dp),
             )
         }

@@ -18,6 +18,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -139,17 +144,26 @@ fun SettingsPanel(
             dark = dark,
             pixel = pixel,
         )
-        if (pixel) {
-            Text(stringResource(R.string.settings_pixel_palette), style = MaterialTheme.typography.labelLarge, color = secondary)
-            PaletteChips(
-                selected = settings.pixelPalette,
-                onSelect = { onSettingsChange(settings.copy(pixelPalette = it)) },
-            )
-            Text(
-                text = stringResource(R.string.settings_pixel_glass_off),
-                style = MaterialTheme.typography.bodyMedium,
-                color = muted,
-            )
+        val animations = LocalAnimationsEnabled.current
+        AnimatedVisibility(
+            visible = pixel,
+            enter = expandVertically(animationSpec = PixelMotion.spatial(animations)) +
+                fadeIn(animationSpec = PixelMotion.effects(animations)),
+            exit = shrinkVertically(animationSpec = PixelMotion.fastSpatial(animations)) +
+                fadeOut(animationSpec = PixelMotion.effects(animations)),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.settings_pixel_palette), style = MaterialTheme.typography.labelLarge, color = secondary)
+                PaletteChips(
+                    selected = settings.pixelPalette,
+                    onSelect = { onSettingsChange(settings.copy(pixelPalette = it)) },
+                )
+                Text(
+                    text = stringResource(R.string.settings_pixel_glass_off),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = muted,
+                )
+            }
         }
         Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.labelLarge, color = secondary)
         ChipRow(

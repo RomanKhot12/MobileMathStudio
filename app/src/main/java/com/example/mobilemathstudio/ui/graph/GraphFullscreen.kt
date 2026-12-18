@@ -30,7 +30,10 @@ import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.mobilemathstudio.ui.theme.PixelExpressiveIconButton
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveMenuPill
+import kotlinx.coroutines.launch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -77,42 +80,55 @@ fun GraphContextMenu(
     val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
         com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-    val bg = if (pixel) scheme.surfaceContainerHighest else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
-    val border = if (pixel) scheme.outlineVariant else if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
-    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
-    val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
-    val shape = if (pixel) RoundedCornerShape(28.dp) else RoundedCornerShape(12.dp)
-    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (pixel) 0.90f else 1f) }
-    val motionOn = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
-    androidx.compose.runtime.LaunchedEffect(pixel, motionOn) {
-        if (pixel) pop.animateTo(1f, com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motionOn))
+    if (pixel) {
+        // Unified M3 Expressive capsule matching ImageContextMenu:
+        // Fullscreen replaces Reset Size alongside Delete.
+        PixelExpressiveMenuPill(modifier = modifier) {
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Fullscreen,
+                contentDescription = stringResource(R.string.graph_fullscreen),
+                tint = scheme.primary,
+                onClick = onFullscreen,
+                size = 38.dp,
+                iconSize = 20.dp,
+            )
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Delete,
+                contentDescription = stringResource(R.string.graph_delete_action),
+                tint = scheme.error,
+                onClick = onDelete,
+                size = 38.dp,
+                iconSize = 19.dp,
+            )
+        }
+        return
     }
+    val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
+    val tint = if (dark) WinTextPrimary else WinLightTextPrimary
+    val danger = if (dark) WinDanger else WinLightDanger
+    val shape = RoundedCornerShape(12.dp)
     Column(
         modifier = modifier
-            .then(
-                if (pixel) Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-                else Modifier,
-            )
-            .widthIn(min = 224.dp)
+            .widthIn(min = 220.dp)
             .clip(shape)
             .background(bg)
-            .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
-            .padding(vertical = if (pixel) 8.dp else 6.dp, horizontal = if (pixel) 8.dp else 0.dp),
-        verticalArrangement = Arrangement.spacedBy(if (pixel) 4.dp else 0.dp),
+            .border(1.dp, border, shape)
+            .padding(vertical = 6.dp),
     ) {
         GraphMenuRow(
-            if (pixel) Icons.Rounded.Fullscreen else Icons.Outlined.Fullscreen,
+            Icons.Outlined.Fullscreen,
             stringResource(R.string.graph_fullscreen),
             tint,
             onFullscreen,
-            pixel,
+            false,
         )
         GraphMenuRow(
-            if (pixel) Icons.Rounded.Delete else Icons.Outlined.Delete,
+            Icons.Outlined.Delete,
             stringResource(R.string.graph_delete_action),
             danger,
             onDelete,
-            pixel,
+            false,
         )
     }
 }
@@ -165,7 +181,6 @@ fun GraphFullscreenOverlay(
     onFit: (widthPx: Float, heightPx: Float) -> Unit = { _, _ -> },
     onClose: () -> Unit,
 ) {
-    BackHandler(onBack = onClose)
     val dark = LocalIsDarkTheme.current
     val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
         com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
@@ -184,12 +199,31 @@ fun GraphFullscreenOverlay(
         WinLightCanvas
     }
     val motionOn = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
-    val enter = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (pixel) 0.94f else 1f) }
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    val progress = androidx.compose.runtime.remember {
+        androidx.compose.animation.core.Animatable(if (pixel && motionOn) 0f else 1f)
+    }
     androidx.compose.runtime.LaunchedEffect(pixel, motionOn) {
-        if (pixel) {
-            enter.animateTo(1f, com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motionOn))
+        if (pixel && motionOn) {
+            progress.animateTo(1f, com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(true))
+        } else {
+            progress.snapTo(1f)
         }
     }
+    fun dismissSmoothly() {
+        if (closing) return
+        closing = true
+        if (!pixel || !motionOn) {
+            onClose()
+            return
+        }
+        scope.launch {
+            progress.animateTo(0f, com.example.mobilemathstudio.ui.theme.PixelMotion.fastSpatial(true))
+            onClose()
+        }
+    }
+    BackHandler(onBack = ::dismissSmoothly)
     val liveViewport by rememberUpdatedState(viewport)
     val livePan by rememberUpdatedState(onPan)
     val liveZoom by rememberUpdatedState(onZoom)
@@ -212,8 +246,11 @@ fun GraphFullscreenOverlay(
             .then(
                 if (pixel) {
                     Modifier.graphicsLayer {
-                        scaleX = enter.value
-                        scaleY = enter.value
+                        val p = progress.value
+                        val s = 0.88f + 0.12f * p
+                        scaleX = s
+                        scaleY = s
+                        alpha = p.coerceIn(0f, 1f)
                     }
                 } else {
                     Modifier
@@ -303,7 +340,7 @@ fun GraphFullscreenOverlay(
                 contentDescription = stringResource(R.string.graph_close),
                 tint = primary,
                 containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
-                onClick = onClose,
+                onClick = ::dismissSmoothly,
                 size = 44.dp,
                 iconSize = 22.dp,
                 restCorner = 22.dp,

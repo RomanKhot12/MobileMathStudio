@@ -4,8 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,6 +96,7 @@ import com.example.mobilemathstudio.ui.canvas.TypeCanvasState
 import com.example.mobilemathstudio.ui.components.CanvasImageContent
 import com.example.mobilemathstudio.ui.components.FormulaContextMenu
 import com.example.mobilemathstudio.ui.components.ImageContextMenu
+import com.example.mobilemathstudio.ui.components.ImageFullscreenOverlay
 import com.example.mobilemathstudio.ui.components.LatexImportDialog
 import com.example.mobilemathstudio.ui.components.LongNumberDialog
 import com.example.mobilemathstudio.ui.components.NoteCellBody
@@ -103,6 +111,7 @@ import com.example.mobilemathstudio.ui.graph.GraphFullscreenOverlay
 import com.example.mobilemathstudio.ui.graph.GraphLinkYellow
 import com.example.mobilemathstudio.settings.DesignStyle
 import com.example.mobilemathstudio.ui.graph.GraphSeriesPalette
+import com.example.mobilemathstudio.ui.theme.CornerFullscreenButton
 import com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled
 import com.example.mobilemathstudio.ui.theme.LocalDesignStyle
 import com.example.mobilemathstudio.ui.theme.PixelColors
@@ -159,9 +168,11 @@ fun TypeModeWorkspace(
     var inspectToken by remember { mutableStateOf(0L) }
     val graphPlotBounds = remember { mutableStateMapOf<String, Rect>() }
     val graphChipBounds = remember { mutableStateMapOf<String, Rect>() }
+    val cornerControlBounds = remember { mutableStateMapOf<String, Rect>() }
     var pendingDeleteGraphId by remember { mutableStateOf<String?>(null) }
     var graphMenuId by remember { mutableStateOf<String?>(null) }
     var fullscreenGraphId by remember { mutableStateOf<String?>(null) }
+    var fullscreenImageId by remember { mutableStateOf<String?>(null) }
     var editingNoteId by remember { mutableStateOf<String?>(null) }
     var startHandleRect by remember { mutableStateOf(Rect.Zero) }
     var endHandleRect by remember { mutableStateOf(Rect.Zero) }
@@ -187,13 +198,19 @@ fun TypeModeWorkspace(
         slotBounds.keys.retainAll { it.cellId in live }
         graphPlotBounds.keys.retainAll(live)
         graphChipBounds.keys.retainAll(live)
+        cornerControlBounds.keys.retainAll { key -> key.substringAfter(':') in live }
         if (pendingDeleteGraphId !in live) pendingDeleteGraphId = null
         if (graphMenuId !in live) graphMenuId = null
         if (fullscreenGraphId !in live) fullscreenGraphId = null
+        if (fullscreenImageId !in live) fullscreenImageId = null
     }
 
-    BackHandler(enabled = fullscreenGraphId != null || graphMenuId != null) {
-        if (fullscreenGraphId != null) fullscreenGraphId = null else graphMenuId = null
+    BackHandler(enabled = fullscreenGraphId != null || fullscreenImageId != null || graphMenuId != null) {
+        when {
+            fullscreenImageId != null -> fullscreenImageId = null
+            fullscreenGraphId != null -> fullscreenGraphId = null
+            else -> graphMenuId = null
+        }
     }
 
     val accentSnap = snapTintOf(accent)
@@ -266,6 +283,25 @@ fun TypeModeWorkspace(
         }
     }
 
+    fun reportCornerControl(key: String, coords: LayoutCoordinates?) {
+        if (coords == null || !coords.isAttached) {
+            cornerControlBounds.remove(key)
+            return
+        }
+        CrashGuard.run {
+            val root = rootCoords ?: return@run
+            val rect = Rect(
+                root.localPositionOf(coords, Offset.Zero),
+                root.localPositionOf(
+                    coords,
+                    Offset(coords.size.width.toFloat(), coords.size.height.toFloat()),
+                ),
+            )
+            if (!rect.left.isFinite() || !rect.top.isFinite()) return@run
+            cornerControlBounds[key] = rect.inflate(8f)
+        }
+    }
+
     /** Deepest (smallest) slot of [cellId] under [point]; stale paths are dropped. */
     fun slotAt(cellId: String, point: Offset): SlotRef? = slotBounds.entries
         .filter { (ref, info) ->
@@ -311,10 +347,11 @@ fun TypeModeWorkspace(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (fullscreenGraphId != null) return@awaitEachGesture
+                    if (fullscreenGraphId != null || fullscreenImageId != null) return@awaitEachGesture
                     val bottomLimit = size.height - currentBottomInset.dp.toPx()
                     if (down.position.y > bottomLimit) return@awaitEachGesture
                     if (menuRect.contains(down.position)) return@awaitEachGesture
+                    if (cornerControlBounds.values.any { it.contains(down.position) }) return@awaitEachGesture
 
                     val handleHit = if (state.selection != null) {
                         when {
@@ -613,6 +650,17 @@ fun TypeModeWorkspace(
                             reportHandle = ::reportHandle,
                             reportGraphPlot = { coords -> reportGraphPlot(cell.id, coords) },
                             reportGraphChips = { coords -> reportGraphChips(cell.id, coords) },
+                            reportCornerControl = ::reportCornerControl,
+                            onOpenGraphFullscreen = {
+                                fullscreenGraphId = cell.id
+                                graphMenuId = null
+                                state.clearFocus()
+                            },
+                            onOpenImageFullscreen = {
+                                fullscreenImageId = cell.id
+                                state.dismissMenu()
+                                state.clearFocus()
+                            },
                             onInspect = { source ->
                                 inspecting = source
                                 inspectToken += 1
@@ -723,6 +771,11 @@ fun TypeModeWorkspace(
                     )
                 } else if (imageMenuCell != null) {
                     ImageContextMenu(
+                        onFullscreen = {
+                            fullscreenImageId = imageMenuCell.id
+                            state.dismissMenu()
+                            state.clearFocus()
+                        },
                         onResetSize = {
                             state.resetImageSize(imageMenuCell.id)
                             state.dismissMenu()
@@ -837,6 +890,24 @@ fun TypeModeWorkspace(
                 }
             },
         )
+    }
+
+    val fullscreenImageCell = state.cells.firstOrNull { it.id == fullscreenImageId && it.kind == CellKind.Image }
+    if (fullscreenImageCell != null) {
+        Dialog(
+            onDismissRequest = { fullscreenImageId = null },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+                dismissOnBackPress = true,
+                dismissOnClickOutside = false,
+            ),
+        ) {
+            ImageFullscreenOverlay(
+                uri = fullscreenImageCell.image?.uri.orEmpty(),
+                onClose = { fullscreenImageId = null },
+            )
+        }
     }
 
     val fullscreenCell = state.cells.firstOrNull { it.id == fullscreenGraphId && it.kind == CellKind.Graph }
@@ -959,6 +1030,9 @@ private fun CanvasCellCard(
     reportHandle: (Boolean, LayoutCoordinates) -> Unit,
     reportGraphPlot: (LayoutCoordinates) -> Unit,
     reportGraphChips: (LayoutCoordinates?) -> Unit,
+    reportCornerControl: (String, LayoutCoordinates?) -> Unit,
+    onOpenGraphFullscreen: () -> Unit,
+    onOpenImageFullscreen: () -> Unit,
     onInspect: (String) -> Unit,
 ) {
     val focused = cell.id == state.focusedId
@@ -1123,6 +1197,7 @@ private fun CanvasCellCard(
                         aspectRatio = img?.aspectRatio ?: 1.333f,
                         showResizeHandle = focused || dragging || menuOpen,
                         onResizeDeltaDp = { deltaDp -> state.resizeImageBy(cell.id, deltaDp) },
+                        onResizeHandleBounds = { coords -> reportCornerControl("rz:${cell.id}", coords) },
                         zoom = state.zoom * cell.scale,
                     )
                 }
@@ -1135,6 +1210,20 @@ private fun CanvasCellCard(
                     )
                 }
             }
+        }
+
+        if (cell.kind == CellKind.Image || cell.kind == CellKind.Graph) {
+            CornerFullscreenButton(
+                visible = focused || menuOpen || cell.selected,
+                contentDescription = stringResource(
+                    if (cell.kind == CellKind.Image) R.string.image_fullscreen else R.string.graph_fullscreen,
+                ),
+                onClick = if (cell.kind == CellKind.Image) onOpenImageFullscreen else onOpenGraphFullscreen,
+                onBounds = { coords -> reportCornerControl("fs:${cell.id}", coords) },
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 6.dp),
+            )
         }
 
         if (dragging) {
@@ -1368,30 +1457,42 @@ private fun ResultRow(
         if (cell.showDecimal) R.string.cd_show_exact else R.string.cd_show_decimal,
     )
     val dark = LocalIsDarkTheme.current
+    val animations = LocalAnimationsEnabled.current
     val plate = if (pixel) {
         lerp(scheme.tertiaryContainer, Color.Black, if (dark) 0.30f else 0.12f)
     } else {
         accent.copy(alpha = if (dark) 0.30f else 0.16f)
     }
     val ink = if (pixel) scheme.onTertiaryContainer else accent
+    val enter = remember(cell.id) { Animatable(if (pixel && animations) 0f else 1f) }
+    LaunchedEffect(cell.id, pixel, animations) {
+        if (pixel && animations) {
+            enter.animateTo(1f, PixelMotion.spatial(true))
+        } else {
+            enter.snapTo(1f)
+        }
+    }
     // No weight(1f) here: inside the unbounded canvas a weighted child is
     // measured with maxWidth 0 and the answer overflows under the toggle.
     Row(
         modifier = Modifier
             .padding(top = 6.dp)
+            .graphicsLayer {
+                if (pixel) {
+                    val p = enter.value
+                    val s = 0.90f + 0.10f * p
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - p) * 10f
+                    alpha = p.coerceIn(0f, 1f)
+                }
+            }
             .wrapContentWidth(align = Alignment.Start, unbounded = true)
             .wrapContentHeight(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AnswerView(
-            result = display,
-            layout = layout,
-            mixed = mixed,
-            color = ink,
-            fontSize = 18.sp,
-            exact = cell.resultExact,
-            onInspect = onInspect,
+        Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(if (pixel) 20.dp else 12.dp))
                 .background(plate)
@@ -1399,7 +1500,43 @@ private fun ResultRow(
                 .padding(horizontal = 10.dp, vertical = 4.dp)
                 .wrapContentWidth(align = Alignment.Start, unbounded = true)
                 .wrapContentHeight(),
-        )
+        ) {
+            if (pixel && animations) {
+                AnimatedContent(
+                    targetState = display to mixed,
+                    transitionSpec = {
+                        (fadeIn(PixelMotion.effects(true)) + scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = PixelMotion.fastSpatial(true),
+                        )) togetherWith (fadeOut(PixelMotion.effects(true)) + scaleOut(
+                            targetScale = 0.92f,
+                            animationSpec = PixelMotion.fastSpatial(true),
+                        ))
+                    },
+                    label = "pixel-answer-format",
+                ) { (shownResult, shownMixed) ->
+                    AnswerView(
+                        result = shownResult,
+                        layout = layout,
+                        mixed = shownMixed,
+                        color = ink,
+                        fontSize = 18.sp,
+                        exact = cell.resultExact,
+                        onInspect = onInspect,
+                    )
+                }
+            } else {
+                AnswerView(
+                    result = display,
+                    layout = layout,
+                    mixed = mixed,
+                    color = ink,
+                    fontSize = 18.sp,
+                    exact = cell.resultExact,
+                    onInspect = onInspect,
+                )
+            }
+        }
         if (cell.canToggleExactDecimal) {
             val animations = LocalAnimationsEnabled.current
             val toggleCorner by animateDpAsState(
