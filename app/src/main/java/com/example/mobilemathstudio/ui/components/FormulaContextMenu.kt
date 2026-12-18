@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -20,7 +21,19 @@ import androidx.compose.material.icons.outlined.CopyAll
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.rounded.AccountTree
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.ContentPasteGo
+import androidx.compose.material.icons.rounded.CopyAll
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Functions
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveIconButton
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveMenuPill
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,14 +61,22 @@ fun SelectionActionBar(
     val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
         com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    if (pixel) {
+        PixelExpressiveMenuPill(modifier = modifier) {
+            PixelExpressiveIconButton(Icons.Rounded.ContentCopy, stringResource(R.string.cd_copy), scheme.onSurface, onCopy, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.ContentPaste, stringResource(R.string.cd_paste), scheme.onSurface, onPaste, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.ContentCut, stringResource(R.string.cd_cut), scheme.onSurface, onCut, size = 38.dp, iconSize = 19.dp)
+        }
+        return
+    }
+    val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
-    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
-    val shape = RoundedCornerShape(if (pixel) 24.dp else 12.dp)
+    val tint = if (dark) WinTextPrimary else WinLightTextPrimary
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .background(bg, shape)
-            .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
+            .border(1.dp, border, shape)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -83,23 +104,31 @@ fun FormulaContextMenu(
     val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
         com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
-    val border = if (pixel) scheme.outlineVariant else if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
-    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
-    val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
-    val menuShape = if (pixel) RoundedCornerShape(24.dp) else RoundedCornerShape(12.dp)
-    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (pixel) 0.92f else 1f) }
-    val motionOn = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
-    androidx.compose.runtime.LaunchedEffect(pixel, motionOn) {
-        if (pixel) pop.animateTo(1f, com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motionOn))
+    if (pixel) {
+        PixelExpressiveMenuPill(modifier = modifier) {
+            onSelect?.let {
+                PixelExpressiveIconButton(Icons.Rounded.Add, stringResource(R.string.cd_select_for_system), scheme.onSurface, it, size = 38.dp, iconSize = 19.dp)
+            }
+            PixelExpressiveIconButton(Icons.Rounded.ContentCopy, stringResource(R.string.cd_copy_latex), scheme.onSurface, onCopyLatex, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.Functions, stringResource(R.string.cd_import_latex), scheme.onSurface, onImportLatex, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.ContentPaste, stringResource(R.string.cd_paste_text), scheme.onSurface, onPasteText, size = 38.dp, iconSize = 19.dp)
+            SlotActions(scheme.onSurface, onCopySlot, onPasteSlot, pixel = true)
+            onPlot?.let {
+                PixelExpressiveIconButton(Icons.AutoMirrored.Rounded.ShowChart, stringResource(R.string.cd_plot_graph), scheme.primary, it, size = 38.dp, iconSize = 19.dp)
+            }
+            PixelExpressiveIconButton(Icons.Rounded.Delete, stringResource(R.string.cd_delete_formula), scheme.error, onDelete, size = 38.dp, iconSize = 19.dp)
+        }
+        return
     }
+    val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
+    val tint = if (dark) WinTextPrimary else WinLightTextPrimary
+    val danger = if (dark) WinDanger else WinLightDanger
+    val menuShape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
-            .then(
-                if (pixel) Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value } else Modifier,
-            )
             .background(bg, menuShape)
-            .then(if (pixel) Modifier else Modifier.border(1.dp, border, menuShape))
+            .border(1.dp, border, menuShape)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -124,6 +153,7 @@ private fun SlotActions(
     tint: Color,
     onCopySlot: (() -> Unit)?,
     onPasteSlot: (() -> Unit)?,
+    pixel: Boolean = false,
 ) {
     if (onCopySlot == null && onPasteSlot == null) return
     Box(
@@ -133,10 +163,18 @@ private fun SlotActions(
             .background(tint.copy(alpha = 0.2f)),
     )
     onCopySlot?.let {
-        MenuIcon(Icons.Outlined.CopyAll, stringResource(R.string.cd_copy_slot), tint, it)
+        if (pixel) {
+            PixelExpressiveIconButton(Icons.Rounded.CopyAll, stringResource(R.string.cd_copy_slot), tint, it, size = 38.dp, iconSize = 19.dp)
+        } else {
+            MenuIcon(Icons.Outlined.CopyAll, stringResource(R.string.cd_copy_slot), tint, it)
+        }
     }
     onPasteSlot?.let {
-        MenuIcon(Icons.Outlined.ContentPasteGo, stringResource(R.string.cd_paste_slot), tint, it)
+        if (pixel) {
+            PixelExpressiveIconButton(Icons.Rounded.ContentPasteGo, stringResource(R.string.cd_paste_slot), tint, it, size = 38.dp, iconSize = 19.dp)
+        } else {
+            MenuIcon(Icons.Outlined.ContentPasteGo, stringResource(R.string.cd_paste_slot), tint, it)
+        }
     }
 }
 
@@ -158,21 +196,30 @@ fun SystemContextMenu(
     val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
         com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
-    val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
-    val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
-    val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
-    val shape = RoundedCornerShape(if (pixel) 24.dp else 12.dp)
-    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (pixel) 0.92f else 1f) }
-    val motionOn = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
-    androidx.compose.runtime.LaunchedEffect(pixel, motionOn) {
-        if (pixel) pop.animateTo(1f, com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motionOn))
+    if (pixel) {
+        PixelExpressiveMenuPill(modifier = modifier) {
+            PixelExpressiveIconButton(Icons.Rounded.Delete, stringResource(R.string.cd_system_delete), scheme.error, onDelete, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.ContentCopy, stringResource(R.string.cd_system_copy), scheme.onSurface, onCopy, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.Functions, stringResource(R.string.cd_system_copy_latex), scheme.onSurface, onCopyLatex, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.TextFields, stringResource(R.string.cd_system_copy_text), scheme.onSurface, onCopyText, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.AccountTree, stringResource(R.string.cd_system_ungroup), scheme.onSurface, onUngroup, size = 38.dp, iconSize = 19.dp)
+            PixelExpressiveIconButton(Icons.Rounded.Add, stringResource(R.string.cd_system_add), scheme.onSurface, onAddEquation, size = 38.dp, iconSize = 19.dp)
+            onPlot?.let {
+                PixelExpressiveIconButton(Icons.AutoMirrored.Rounded.ShowChart, stringResource(R.string.cd_plot_graph), scheme.primary, it, size = 38.dp, iconSize = 19.dp)
+            }
+            SlotActions(scheme.onSurface, onCopySlot, onPasteSlot, pixel = true)
+        }
+        return
     }
+    val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
+    val tint = if (dark) WinTextPrimary else WinLightTextPrimary
+    val danger = if (dark) WinDanger else WinLightDanger
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
-            .then(if (pixel) Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value } else Modifier)
             .background(bg, shape)
-            .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
+            .border(1.dp, border, shape)
             .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,

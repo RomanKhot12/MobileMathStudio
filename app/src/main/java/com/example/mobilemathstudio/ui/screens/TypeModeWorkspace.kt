@@ -4,8 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -105,6 +106,7 @@ import com.example.mobilemathstudio.ui.graph.GraphSeriesPalette
 import com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled
 import com.example.mobilemathstudio.ui.theme.LocalDesignStyle
 import com.example.mobilemathstudio.ui.theme.PixelColors
+import com.example.mobilemathstudio.ui.theme.PixelLoadingIndicator
 import com.example.mobilemathstudio.ui.theme.PixelMotion
 import com.example.mobilemathstudio.ui.theme.pixelGraphPalette
 import com.example.mobilemathstudio.ui.graph.GraphTrace
@@ -923,21 +925,23 @@ private fun PixelCellSurface(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val animations = LocalAnimationsEnabled.current
     val inset = PixelColors.insetFill(scheme.primary, LocalIsDarkTheme.current)
     val corner by animateDpAsState(
-        targetValue = if (emphasized) 18.dp else 28.dp,
-        animationSpec = PixelMotion.spatial(LocalAnimationsEnabled.current),
+        targetValue = if (emphasized) 20.dp else 28.dp,
+        animationSpec = PixelMotion.spatial(animations),
         label = "pixel-cell-corner",
     )
-    val fill = if (emphasized) lerp(inset, scheme.secondaryContainer, 0.28f) else inset
+    val fill by animateColorAsState(
+        targetValue = if (emphasized) lerp(inset, scheme.secondaryContainer, 0.34f) else inset,
+        animationSpec = PixelMotion.effects(animations),
+        label = "pixel-cell-fill",
+    )
+    // Pure M3 Expressive tonal depth: no drop shadows, no glass strokes.
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
-            .background(fill)
-            .then(
-                if (emphasized) Modifier.border(2.dp, scheme.primary, RoundedCornerShape(corner))
-                else Modifier,
-            ),
+            .background(fill),
     )
 }
 
@@ -1322,20 +1326,26 @@ private fun SystemCellBody(
 
 @Composable
 private fun SolvingHint(accent: Color) {
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.padding(top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(14.dp),
-            color = accent,
-            strokeWidth = 2.dp,
-        )
+        if (pixel) {
+            PixelLoadingIndicator(color = scheme.primary, size = 20.dp)
+        } else {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                color = accent,
+                strokeWidth = 2.dp,
+            )
+        }
         Text(
             text = stringResource(R.string.solving),
             style = MaterialTheme.typography.labelMedium,
-            color = accent.copy(alpha = 0.85f),
+            color = if (pixel) scheme.primary else accent.copy(alpha = 0.85f),
         )
     }
 }
@@ -1391,12 +1401,32 @@ private fun ResultRow(
                 .wrapContentHeight(),
         )
         if (cell.canToggleExactDecimal) {
+            val animations = LocalAnimationsEnabled.current
+            val toggleCorner by animateDpAsState(
+                targetValue = if (pixel && cell.showDecimal) 12.dp else if (pixel) 20.dp else 16.dp,
+                animationSpec = PixelMotion.fastSpatial(animations),
+                label = "pixel-approx-corner",
+            )
+            val toggleBg by animateColorAsState(
+                targetValue = when {
+                    pixel && cell.showDecimal -> scheme.primary
+                    pixel -> scheme.secondaryContainer
+                    else -> accent.copy(alpha = 0.12f)
+                },
+                animationSpec = PixelMotion.effects(animations),
+                label = "pixel-approx-bg",
+            )
+            val toggleInk = when {
+                pixel && cell.showDecimal -> scheme.onPrimary
+                pixel -> scheme.onSecondaryContainer
+                else -> accent
+            }
             Box(
                 modifier = Modifier
-                    .height(32.dp)
-                    .widthIn(min = 40.dp)
-                    .clip(RoundedCornerShape(if (pixel) 20.dp else 16.dp))
-                    .background(if (pixel) scheme.secondaryContainer else accent.copy(alpha = 0.12f))
+                    .height(34.dp)
+                    .widthIn(min = 42.dp)
+                    .clip(RoundedCornerShape(toggleCorner))
+                    .background(toggleBg)
                     .then(
                         if (pixel) Modifier
                         else Modifier.border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
@@ -1408,9 +1438,9 @@ private fun ResultRow(
             ) {
                 Text(
                     text = if (cell.showDecimal) "=" else "≈",
-                    color = if (pixel) scheme.onSecondaryContainer else accent,
+                    color = toggleInk,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     style = if (pixel) {
                         MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
                     } else {

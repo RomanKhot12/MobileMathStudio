@@ -47,6 +47,7 @@ class PixelThemeTest {
         assertTrue(PixelMotion.spatial<Float>(enabled = true) != PixelMotion.spatial<Float>(enabled = false))
     }
 
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
     @Test
     fun pixelTypeUsesTabularFiguresAndTighterDisplayTracking() {
         val display = PixelTypography.displayLarge
@@ -55,6 +56,10 @@ class PixelThemeTest {
         assertEquals("tnum", PixelTypography.labelLarge.fontFeatureSettings)
         assertTrue(display.letterSpacing.value < 0f)
         assertTrue(display.fontWeight!!.weight > body.fontWeight!!.weight)
+        // M3 Expressive emphasized scale carries bolder weight than baseline
+        assertTrue(PixelTypography.headlineSmallEmphasized.fontWeight!!.weight > PixelTypography.headlineSmall.fontWeight!!.weight)
+        assertTrue(PixelTypography.titleLargeEmphasized.fontWeight!!.weight > PixelTypography.titleLarge.fontWeight!!.weight)
+        assertTrue(PixelTypography.labelLargeEmphasized.fontWeight!!.weight > PixelTypography.labelLarge.fontWeight!!.weight)
     }
 
     @Test

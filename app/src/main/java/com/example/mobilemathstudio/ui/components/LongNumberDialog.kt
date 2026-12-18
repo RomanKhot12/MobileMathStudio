@@ -23,6 +23,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveIconButton
+import com.example.mobilemathstudio.ui.theme.PixelLoadingIndicator
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -195,21 +200,46 @@ fun LongNumberDialog(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    CircleIcon(
-                        image = if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-                        label = stringResource(
-                            if (fullscreen) R.string.long_number_exit_fullscreen
-                            else R.string.long_number_fullscreen,
-                        ),
-                        tint = primary,
-                        onClick = { fullscreen = !fullscreen },
-                    )
-                    CircleIcon(
-                        image = Icons.Outlined.Close,
-                        label = stringResource(R.string.long_number_close),
-                        tint = primary,
-                        onClick = { close() },
-                    )
+                    if (pixel) {
+                        PixelExpressiveIconButton(
+                            icon = if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                            contentDescription = stringResource(
+                                if (fullscreen) R.string.long_number_exit_fullscreen
+                                else R.string.long_number_fullscreen,
+                            ),
+                            tint = primary,
+                            containerColor = scheme.surfaceContainerHighest,
+                            onClick = { fullscreen = !fullscreen },
+                            size = 38.dp,
+                            iconSize = 20.dp,
+                        )
+                        PixelExpressiveIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.long_number_close),
+                            tint = primary,
+                            containerColor = scheme.surfaceContainerHighest,
+                            onClick = { close() },
+                            size = 38.dp,
+                            iconSize = 20.dp,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    } else {
+                        CircleIcon(
+                            image = if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                            label = stringResource(
+                                if (fullscreen) R.string.long_number_exit_fullscreen
+                                else R.string.long_number_fullscreen,
+                            ),
+                            tint = primary,
+                            onClick = { fullscreen = !fullscreen },
+                        )
+                        CircleIcon(
+                            image = Icons.Outlined.Close,
+                            label = stringResource(R.string.long_number_close),
+                            tint = primary,
+                            onClick = { close() },
+                        )
+                    }
                 }
 
                 if (!wide) {
@@ -224,8 +254,11 @@ fun LongNumberDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (fullscreen) Modifier.weight(1f, fill = true) else Modifier)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accent.copy(alpha = if (dark) 0.12f else 0.08f))
+                        .clip(RoundedCornerShape(if (pixel) 20.dp else 10.dp))
+                        .background(
+                            if (pixel) scheme.surfaceContainerLow
+                            else accent.copy(alpha = if (dark) 0.12f else 0.08f),
+                        )
                         .padding(
                             horizontal = if (wide) 16.dp else 12.dp,
                             vertical = if (wide) 18.dp else if (fullscreen) 22.dp else 14.dp,
@@ -233,11 +266,15 @@ fun LongNumberDialog(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (shown == null && loading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.dp,
-                            color = accent,
-                        )
+                        if (pixel) {
+                            PixelLoadingIndicator(color = scheme.primary, size = 26.dp)
+                        } else {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp,
+                                color = accent,
+                            )
+                        }
                     } else {
                         val body = shown?.render() ?: source
                         Row(

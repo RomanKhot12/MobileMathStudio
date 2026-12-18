@@ -19,8 +19,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -57,7 +62,10 @@ import com.example.mobilemathstudio.settings.formatAnswer
 import com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled
 import com.example.mobilemathstudio.ui.theme.LocalIsDarkTheme
 import com.example.mobilemathstudio.ui.theme.PixelColors
+import com.example.mobilemathstudio.ui.theme.PixelConnectedButtonGroup
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveSwitch
 import com.example.mobilemathstudio.ui.theme.PixelMotion
+import com.example.mobilemathstudio.ui.theme.pixelCookie6Shape
 import com.example.mobilemathstudio.ui.theme.WinLightSurface
 import com.example.mobilemathstudio.ui.theme.WinLightSurfaceElevated
 import com.example.mobilemathstudio.ui.theme.WinLightTextMuted
@@ -80,6 +88,7 @@ private val AccentPresets = listOf(
     Color(0xFFF7630C),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsPanel(
     settings: AppSettings,
@@ -109,7 +118,11 @@ fun SettingsPanel(
             .padding(horizontal = 20.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleLarge, color = primary)
+        Text(
+            stringResource(R.string.settings_title),
+            style = if (pixel) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.titleLarge,
+            color = primary,
+        )
         Text(
             stringResource(R.string.settings_subtitle),
             style = MaterialTheme.typography.bodyMedium,
@@ -117,7 +130,7 @@ fun SettingsPanel(
             modifier = Modifier.padding(bottom = 8.dp),
         )
 
-        SectionLabel(stringResource(R.string.settings_appearance), secondary)
+        SectionLabel(stringResource(R.string.settings_appearance), if (pixel) scheme.primary else secondary, pixel)
         Text(stringResource(R.string.settings_design_style), style = MaterialTheme.typography.labelLarge, color = secondary)
         ChipRow(
             options = DesignStyle.entries.map { it to designStyleLabel(it) },
@@ -169,7 +182,7 @@ fun SettingsPanel(
 
         HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
 
-        SectionLabel(stringResource(R.string.settings_language), secondary)
+        SectionLabel(stringResource(R.string.settings_language), if (pixel) scheme.primary else secondary, pixel)
         ChipRow(
             options = AppLanguage.entries.map { it to languageLabel(it) },
             selected = settings.language,
@@ -187,7 +200,7 @@ fun SettingsPanel(
             onToggle = { onSettingsChange(settings.copy(showKeyboardPageKeys = it)) },
         )
 
-        SectionLabel(stringResource(R.string.settings_answer_layout), secondary)
+        SectionLabel(stringResource(R.string.settings_answer_layout), if (pixel) scheme.primary else secondary, pixel)
         ChipRow(
             options = AnswerLayout.entries.map { it to answerLayoutLabel(it) },
             selected = settings.answerLayout,
@@ -201,7 +214,7 @@ fun SettingsPanel(
             color = muted,
         )
 
-        SectionLabel(stringResource(R.string.settings_decimal_precision), secondary)
+        SectionLabel(stringResource(R.string.settings_decimal_precision), if (pixel) scheme.primary else secondary, pixel)
         DecimalPrecisionRow(
             places = DecimalDisplay.clamp(settings.decimalPlaces),
             dark = dark,
@@ -213,7 +226,7 @@ fun SettingsPanel(
 
         HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
 
-        SectionLabel(stringResource(R.string.settings_experimental), secondary)
+        SectionLabel(stringResource(R.string.settings_experimental), if (pixel) scheme.primary else secondary, pixel)
         ExperimentalMathCadRow(
             enabled = settings.experimentalMathCad,
             dark = dark,
@@ -228,7 +241,8 @@ fun SettingsPanel(
         val showPerformanceModes = !pixel && settings.liquidGlassEnabled
         SectionLabel(
             stringResource(if (showPerformanceModes) R.string.settings_performance else R.string.settings_fps),
-            secondary,
+            if (pixel) scheme.primary else secondary,
+            pixel,
         )
         if (!pixel) {
         LiquidGlassToggleRow(
@@ -261,7 +275,7 @@ fun SettingsPanel(
 
         HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
 
-        SectionLabel(stringResource(R.string.settings_support), secondary)
+        SectionLabel(stringResource(R.string.settings_support), if (pixel) scheme.primary else secondary, pixel)
         Text(
             text = stringResource(R.string.settings_support_hint),
             style = MaterialTheme.typography.bodyMedium,
@@ -273,7 +287,7 @@ fun SettingsPanel(
         )
 
         HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
-        SectionLabel(stringResource(R.string.settings_about), secondary)
+        SectionLabel(stringResource(R.string.settings_about), if (pixel) scheme.primary else secondary, pixel)
         Text(
             text = stringResource(R.string.settings_version, APP_VERSION_NAME),
             style = MaterialTheme.typography.bodyMedium,
@@ -318,10 +332,17 @@ private fun KeyboardPageKeysRow(
                 color = muted,
             )
         }
-        Switch(
-            checked = enabled,
-            onCheckedChange = onToggle,
-        )
+        if (pixel) {
+            PixelExpressiveSwitch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+            )
+        } else {
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+            )
+        }
     }
 }
 
@@ -346,10 +367,10 @@ private fun ExperimentalMathCadRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (pixel) 20.dp else 10.dp))
+            .clip(RoundedCornerShape(if (pixel) 24.dp else 10.dp))
             .background(bg)
             .clickable { onToggle(!enabled) }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -365,10 +386,17 @@ private fun ExperimentalMathCadRow(
                 color = hintColor,
             )
         }
-        Switch(
-            checked = enabled,
-            onCheckedChange = onToggle,
-        )
+        if (pixel) {
+            PixelExpressiveSwitch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+            )
+        } else {
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+            )
+        }
     }
 }
 
@@ -410,13 +438,14 @@ private fun LiquidGlassToggleRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SectionLabel(text: String, color: Color) {
+private fun SectionLabel(text: String, color: Color, pixel: Boolean = false) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelLarge,
+        style = if (pixel) MaterialTheme.typography.titleSmallEmphasized else MaterialTheme.typography.labelLarge,
         color = color,
-        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
     )
 }
 
@@ -428,6 +457,15 @@ private fun <T> ChipRow(
     dark: Boolean,
     pixel: Boolean = false,
 ) {
+    if (pixel) {
+        PixelConnectedButtonGroup(
+            options = options,
+            selected = selected,
+            onSelect = onSelect,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -504,37 +542,42 @@ private fun PaletteSwatch(
     onClick: () -> Unit,
 ) {
     val motion = LocalAnimationsEnabled.current
-    val corner by animateDpAsState(
-        targetValue = if (selected) 8.dp else 16.dp,
+    val cookie = pixelCookie6Shape()
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (selected) 1.12f else 1f,
         animationSpec = PixelMotion.spatial(motion),
-        label = "palette-morph",
+        label = "palette-scale",
     )
     val check by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = PixelMotion.spatial(motion),
         label = "palette-check",
     )
+    val shape = if (selected) cookie else CircleShape
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(corner))
-            .border(if (selected) 2.dp else 0.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(corner))
-            .padding(if (selected) 3.dp else 0.dp)
-            .clip(RoundedCornerShape(corner))
+            .size(36.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
             .background(color)
             .clickable(onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = "✓",
-            color = MaterialTheme.colorScheme.onPrimary,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.graphicsLayer {
-                scaleX = check
-                scaleY = check
-                alpha = check
-            },
+        Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer {
+                    scaleX = check
+                    scaleY = check
+                    alpha = check
+                },
         )
     }
 }
@@ -614,11 +657,20 @@ private fun DecimalPrecisionRow(
             style = MaterialTheme.typography.bodyMedium,
             color = primary,
         )
-        Text(
-            text = "▾",
-            style = MaterialTheme.typography.labelLarge,
-            color = secondary,
-        )
+        if (pixel) {
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = secondary,
+                modifier = Modifier.size(20.dp),
+            )
+        } else {
+            Text(
+                text = "▾",
+                style = MaterialTheme.typography.labelLarge,
+                color = secondary,
+            )
+        }
     }
     if (precisionMenuOpen) {
         AlertDialog(

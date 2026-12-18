@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,9 +34,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
+import androidx.compose.material.icons.automirrored.rounded.NavigateNext
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Update
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -101,7 +114,9 @@ import com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled
 import com.example.mobilemathstudio.ui.theme.LocalDesignStyle
 import com.example.mobilemathstudio.ui.theme.LocalIsDarkTheme
 import com.example.mobilemathstudio.ui.theme.LocalLiquidGlassEnabled
+import com.example.mobilemathstudio.ui.theme.PixelConnectedButtonGroup
 import com.example.mobilemathstudio.ui.theme.PixelMotion
+import com.example.mobilemathstudio.ui.theme.pixelCookie6Shape
 import com.example.mobilemathstudio.ui.theme.pixelKeyFill
 import com.example.mobilemathstudio.ui.theme.pixelKeyGroup
 import com.example.mobilemathstudio.ui.theme.pixelKeyInk
@@ -179,7 +194,7 @@ fun MathKeyboard(
     // Opening must keep the keyboard composed before the effect starts,
     // otherwise the slide-in coroutine is cancelled by the early return.
     SideEffect { if (visible) present = true }
-    LaunchedEffect(visible, animationsEnabled) {
+    LaunchedEffect(visible, animationsEnabled, pixel) {
         val target = if (visible) 0f else 1f
         if (!animationsEnabled) {
             hiddenFraction.snapTo(target)
@@ -188,7 +203,7 @@ fun MathKeyboard(
         }
         hiddenFraction.animateTo(
             target,
-            spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
+            if (pixel) PixelMotion.spatial(true) else spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium),
         )
         present = visible
     }
@@ -740,8 +755,17 @@ private fun RowScope.MathKey(
     val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
     val scheme = MaterialTheme.colorScheme
     val pixelGroup = pixelKeyGroup(keyKind, spec.label)
-    val pixelFillTarget = pixelKeyFill(pixelGroup, scheme)
-    val pixelInkTarget = pixelKeyInk(pixelGroup, scheme)
+    val isEqualsKey = spec.label == "="
+    val pixelFillTarget = if (pixel && isEqualsKey) {
+        scheme.primaryContainer
+    } else {
+        pixelKeyFill(pixelGroup, scheme)
+    }
+    val pixelInkTarget = if (pixel && isEqualsKey) {
+        scheme.onPrimaryContainer
+    } else {
+        pixelKeyInk(pixelGroup, scheme)
+    }
     val pixelFill by animateColorAsState(
         targetValue = pixelFillTarget,
         animationSpec = PixelMotion.effects(LocalAnimationsEnabled.current),
@@ -799,7 +823,7 @@ private fun RowScope.MathKey(
         label = "key-press",
     )
     val pixelRestCorner = if (pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Digit) {
-        20.dp
+        22.dp
     } else if (
         pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Confirm ||
         pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Utility ||
@@ -810,10 +834,15 @@ private fun RowScope.MathKey(
         24.dp
     }
     val pixelCorner by animateDpAsState(
-        targetValue = if (pressed) 8.dp else pixelRestCorner,
-        animationSpec = PixelMotion.spatial(animationsEnabled),
+        targetValue = if (pressed) 10.dp else pixelRestCorner,
+        animationSpec = PixelMotion.fastSpatial(animationsEnabled),
         label = "pixel-key-corner",
     )
+    val useExpressiveAccentShape = pixel &&
+        pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Confirm &&
+        !pressed
+    val cookieAccentShape = if (pixel) pixelCookie6Shape() else RoundedCornerShape(KeyRadius)
+    val pixelShape = if (useExpressiveAccentShape) cookieAccentShape else RoundedCornerShape(pixelCorner)
 
     DisposableEffect(slotId) {
         onDispose { registry.remove(slotId) }
@@ -894,9 +923,9 @@ private fun RowScope.MathKey(
                 if (!enabled) disabled()
                 onClick { currentClick(); true }
             }
-            // Fast tactile press flash on top of the batched glass keycap (zero shader invalidation!).
+            // Fast tactile press flash on top of the batched glass keycap (Liquid Glass only).
             .drawBehind {
-                if (press > 0.001f) {
+                if (!pixel && press > 0.001f) {
                     val r = keyRadiusPx.coerceAtMost(minOf(size.width, size.height) * 0.5f)
                     drawRoundRect(
                         color = pressFlashColor.copy(alpha = pressFlashPeak * press),
@@ -905,7 +934,7 @@ private fun RowScope.MathKey(
                 }
             }
             .graphicsLayer {
-                val squeeze = if (pixel) 0.08f else 0.05f
+                val squeeze = if (pixel) 0.07f else 0.05f
                 val s = if (animationsEnabled) 1f - squeeze * press else 1f
                 scaleX = s
                 scaleY = s
@@ -913,7 +942,7 @@ private fun RowScope.MathKey(
             .then(
                 if (pixel) {
                     Modifier
-                        .clip(RoundedCornerShape(pixelCorner))
+                        .clip(pixelShape)
                         .background(keyFill)
                 } else {
                     Modifier
@@ -1019,23 +1048,62 @@ private fun KeyContent(spec: KeySpec, role: KeyRole, color: Color, tabular: Bool
                 italic = italicVariable,
             )
         }
-        KeyIcon.Send -> PaperPlaneIcon(color)
-        KeyIcon.Backspace -> KeyLabel("⌫", color, 19.sp)
-        KeyIcon.ArrowLeft -> KeyLabel("←", color, 19.sp)
-        KeyIcon.ArrowRight -> KeyLabel("→", color, 19.sp)
+        KeyIcon.Send -> if (tabular) {
+            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        } else {
+            PaperPlaneIcon(color)
+        }
+        KeyIcon.Backspace -> if (tabular) {
+            Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        } else {
+            KeyLabel("⌫", color, 19.sp)
+        }
+        KeyIcon.ArrowLeft -> if (tabular) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        } else {
+            KeyLabel("←", color, 19.sp)
+        }
+        KeyIcon.ArrowRight -> if (tabular) {
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        } else {
+            KeyLabel("→", color, 19.sp)
+        }
         KeyIcon.Layer -> KeyLabel("f/∫", color, 15.sp, serif = true, italic = true)
-        KeyIcon.Globe -> KeyLabel("🌐", color, 17.sp)
+        KeyIcon.Globe -> if (tabular) {
+            Icon(Icons.Rounded.Language, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+        } else {
+            KeyLabel("🌐", color, 17.sp)
+        }
         KeyIcon.Fraction -> MathKeyGlyph(MathKeyKind.Fraction, color)
         KeyIcon.Power -> MathKeyGlyph(MathKeyKind.Power, color)
         KeyIcon.Sqrt -> MathKeyGlyph(MathKeyKind.Sqrt, color)
         KeyIcon.NthRoot -> MathKeyGlyph(MathKeyKind.NthRoot, color)
         KeyIcon.System -> KeyLabel("{", color, 24.sp, weight = FontWeight.Light)
-        KeyIcon.Check -> KeyLabel("✓", color, 20.sp, weight = FontWeight.Bold)
+        KeyIcon.Check -> if (tabular) {
+            Icon(Icons.Rounded.Check, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        } else {
+            KeyLabel("✓", color, 20.sp, weight = FontWeight.Bold)
+        }
         KeyIcon.LayerPrev -> LayerStepIcon(forward = false, tint = color)
         KeyIcon.LayerNext -> LayerStepIcon(forward = true, tint = color)
-        KeyIcon.Undo -> Icon(Icons.Outlined.History, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-        KeyIcon.Redo -> Icon(Icons.Outlined.Update, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-        KeyIcon.ClearCanvas -> Icon(Icons.Outlined.DeleteSweep, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        KeyIcon.Undo -> Icon(
+            if (tabular) Icons.AutoMirrored.Rounded.Undo else Icons.Outlined.History,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(22.dp),
+        )
+        KeyIcon.Redo -> Icon(
+            if (tabular) Icons.AutoMirrored.Rounded.Redo else Icons.Outlined.Update,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(22.dp),
+        )
+        KeyIcon.ClearCanvas -> Icon(
+            if (tabular) Icons.Rounded.DeleteSweep else Icons.Outlined.DeleteSweep,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -1156,9 +1224,9 @@ private fun ComparisonFlyoutRow(
             if (pixel) PixelMotion.spatial(true) else Motion.spatial(true),
         )
     }
-    val shape = RoundedCornerShape(if (pixel) 24.dp else if (menu) 22.dp else 16.dp)
+    val shape = RoundedCornerShape(if (pixel) 28.dp else if (menu) 22.dp else 16.dp)
     val bg = when {
-        pixel -> scheme.surfaceContainerHigh
+        pixel -> scheme.surfaceContainerHighest
         menu && dark -> Color(0xC8141822)
         menu -> Color(0xE8F7F9FC)
         dark -> Color(0xF51C1C1E)
@@ -1228,8 +1296,15 @@ private fun ComparisonFlyoutRow(
     }
 
     val frame = modifier
-        .graphicsLayer { alpha = appear.value }
-        .border(1.dp, border, shape)
+        .graphicsLayer {
+            alpha = appear.value.coerceIn(0f, 1f)
+            if (pixel) {
+                val popScale = 0.90f + 0.10f * appear.value
+                scaleX = popScale
+                scaleY = popScale
+            }
+        }
+        .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
         .background(bg, shape)
         .padding(FlyoutPad)
 
@@ -1280,7 +1355,11 @@ private fun LayerMenuRow(opt: KeySpec, fill: Color, ink: Color, pixel: Boolean) 
             modifier = Modifier.weight(1f),
         )
         if (opt.marked) {
-            Text(text = "✓", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            if (pixel) {
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+            } else {
+                Text(text = "✓", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -1426,7 +1505,20 @@ private fun LayoutPageButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        LayerStepIcon(forward = spec.icon == KeyIcon.LayerNext, tint = ink)
+        if (pixel) {
+            Icon(
+                imageVector = if (spec.icon == KeyIcon.LayerNext) {
+                    Icons.AutoMirrored.Rounded.NavigateNext
+                } else {
+                    Icons.AutoMirrored.Rounded.NavigateBefore
+                },
+                contentDescription = null,
+                tint = ink,
+                modifier = Modifier.size(22.dp),
+            )
+        } else {
+            LayerStepIcon(forward = spec.icon == KeyIcon.LayerNext, tint = ink)
+        }
     }
 }
 
@@ -1436,6 +1528,18 @@ private fun NumberDomainToggle(
     pixel: Boolean,
     onSelect: (com.example.mobilemathstudio.settings.NumberDomain) -> Unit,
 ) {
+    if (pixel) {
+        PixelConnectedButtonGroup(
+            options = listOf(
+                com.example.mobilemathstudio.settings.NumberDomain.Real to "ℝ",
+                com.example.mobilemathstudio.settings.NumberDomain.Complex to "ℂ",
+            ),
+            selected = domain,
+            onSelect = onSelect,
+            compact = true,
+        )
+        return
+    }
     val dark = LocalIsDarkTheme.current
     val accent = LocalAccentColor.current
     val scheme = MaterialTheme.colorScheme
@@ -1506,14 +1610,53 @@ fun KeyboardChevron(
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
+    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val animations = LocalAnimationsEnabled.current
     val rotation by animateFloatAsState(
         targetValue = if (collapsed) 180f else 0f,
-        animationSpec = Motion.spatial(LocalAnimationsEnabled.current),
+        animationSpec = if (pixel) PixelMotion.spatial(animations) else Motion.spatial(animations),
         label = "keyboard-chevron",
     )
     val description = stringResource(
         if (collapsed) R.string.cd_expand_keyboard else R.string.cd_collapse_keyboard,
     )
+    if (pixel) {
+        val scheme = MaterialTheme.colorScheme
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val corner by animateDpAsState(
+            targetValue = if (pressed) 10.dp else 18.dp,
+            animationSpec = PixelMotion.fastSpatial(animations),
+            label = "pixel-chevron-corner",
+        )
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.90f else 1f,
+            animationSpec = PixelMotion.fastSpatial(animations),
+            label = "pixel-chevron-scale",
+        )
+        Box(
+            modifier = modifier
+                .size(36.dp)
+                .semantics { contentDescription = description }
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    rotationZ = rotation
+                }
+                .clip(RoundedCornerShape(corner))
+                .background(scheme.surfaceContainerHigh)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = scheme.onSurface,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        return
+    }
     val strokeColor = if (dark) WinTextPrimary else WinLightTextPrimary.copy(alpha = 0.82f)
     Box(
         modifier = modifier

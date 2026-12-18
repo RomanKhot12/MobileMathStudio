@@ -21,6 +21,14 @@ import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.RestartAlt
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveIconButton
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveMenuPill
+import com.example.mobilemathstudio.ui.theme.PixelLoadingIndicator
+import com.example.mobilemathstudio.ui.theme.pixelCookie6Shape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -154,9 +162,10 @@ fun CanvasImageContent(
         failed = loaded == null
     }
 
-    val shape = RoundedCornerShape(if (pixel) 18.dp else 10.dp)
+    val shape = RoundedCornerShape(if (pixel) 22.dp else 10.dp)
     val handleBg = if (pixel) scheme.primary else accent
     val handleInk = if (pixel) scheme.onPrimary else Color.White
+    val handleShape = if (pixel) pixelCookie6Shape() else CircleShape
     val resizeCd = stringResource(R.string.image_resize_handle)
 
     Box(
@@ -187,7 +196,7 @@ fun CanvasImageContent(
                     modifier = Modifier.padding(12.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.BrokenImage,
+                        imageVector = if (pixel) Icons.Rounded.BrokenImage else Icons.Outlined.BrokenImage,
                         contentDescription = null,
                         tint = if (pixel) scheme.onSurfaceVariant else Color.Gray,
                         modifier = Modifier.size(20.dp),
@@ -200,11 +209,15 @@ fun CanvasImageContent(
                 }
             }
             else -> {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.dp,
-                    color = if (pixel) scheme.primary else accent,
-                )
+                if (pixel) {
+                    PixelLoadingIndicator(color = scheme.primary, size = 28.dp)
+                } else {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp,
+                        color = accent,
+                    )
+                }
             }
         }
 
@@ -213,9 +226,9 @@ fun CanvasImageContent(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(6.dp)
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(handleBg.copy(alpha = 0.92f))
+                    .size(if (pixel) 32.dp else 28.dp)
+                    .clip(handleShape)
+                    .background(handleBg.copy(alpha = if (pixel) 0.96f else 0.92f))
                     .semantics { contentDescription = resizeCd }
                     .pointerInput(uri) {
                         detectDragGestures { change, dragAmount ->
@@ -228,10 +241,10 @@ fun CanvasImageContent(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.OpenInFull,
+                    imageVector = if (pixel) Icons.Rounded.OpenInFull else Icons.Outlined.OpenInFull,
                     contentDescription = null,
                     tint = handleInk,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
         }
@@ -247,6 +260,27 @@ fun ImageContextMenu(
     val dark = LocalIsDarkTheme.current
     val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
     val scheme = MaterialTheme.colorScheme
+    if (pixel) {
+        PixelExpressiveMenuPill(modifier = modifier) {
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.RestartAlt,
+                contentDescription = stringResource(R.string.image_reset_size),
+                tint = scheme.onSurface,
+                onClick = onResetSize,
+                size = 38.dp,
+                iconSize = 19.dp,
+            )
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Delete,
+                contentDescription = stringResource(R.string.image_delete),
+                tint = scheme.error,
+                onClick = onDelete,
+                size = 38.dp,
+                iconSize = 19.dp,
+            )
+        }
+        return
+    }
     val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary

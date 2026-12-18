@@ -18,9 +18,14 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -56,6 +61,7 @@ data class CanvasItem(
     val pinned: Boolean = false,
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CanvasManagerContent(
     canvases: List<CanvasItem>,
@@ -90,7 +96,7 @@ fun CanvasManagerContent(
     ) {
         Text(
             text = stringResource(R.string.canvas_manager_title),
-            style = MaterialTheme.typography.titleLarge,
+            style = if (pixel) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.titleLarge,
             color = primary,
         )
         Text(
@@ -114,7 +120,7 @@ fun CanvasManagerContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                Icons.Outlined.Add,
+                if (pixel) Icons.Rounded.Add else Icons.Outlined.Add,
                 contentDescription = null,
                 tint = if (pixel) scheme.onPrimaryContainer else scheme.primary,
             )
@@ -249,7 +255,12 @@ private fun CanvasRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(
-            imageVector = if (canvas.pinned) Icons.Outlined.PushPin else Icons.Outlined.Layers,
+            imageVector = when {
+                canvas.pinned && pixel -> Icons.Rounded.PushPin
+                canvas.pinned -> Icons.Outlined.PushPin
+                pixel -> Icons.Rounded.Layers
+                else -> Icons.Outlined.Layers
+            },
             contentDescription = null,
             tint = if (canvas.pinned) MaterialTheme.colorScheme.primary else secondary,
         )
@@ -267,7 +278,7 @@ private fun CanvasRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.MoreVert,
+                    imageVector = if (pixel) Icons.Rounded.MoreVert else Icons.Outlined.MoreVert,
                     contentDescription = stringResource(R.string.cd_canvas_more),
                     tint = secondary,
                     modifier = Modifier.size(20.dp),

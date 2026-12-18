@@ -23,6 +23,14 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Grid4x4
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Grid4x4
+import androidx.compose.material.icons.rounded.TextFields
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveIconButton
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveMenuPill
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveSwitch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -110,7 +118,7 @@ fun MathCadWorksheetRibbon(
         )
         RibbonChip(
             label = stringResource(R.string.mathcad_note),
-            icon = Icons.Outlined.TextFields,
+            icon = if (pixel) Icons.Rounded.TextFields else Icons.Outlined.TextFields,
             active = false,
             pixel = pixel,
             dark = dark,
@@ -119,7 +127,7 @@ fun MathCadWorksheetRibbon(
         )
         RibbonChip(
             label = "",
-            icon = Icons.Outlined.AddPhotoAlternate,
+            icon = if (pixel) Icons.Rounded.AddPhotoAlternate else Icons.Outlined.AddPhotoAlternate,
             active = false,
             pixel = pixel,
             dark = dark,
@@ -128,7 +136,7 @@ fun MathCadWorksheetRibbon(
         )
         RibbonChip(
             label = stringResource(R.string.mathcad_snap_grid),
-            icon = Icons.Outlined.Grid4x4,
+            icon = if (pixel) Icons.Rounded.Grid4x4 else Icons.Outlined.Grid4x4,
             active = snapToGrid,
             pixel = pixel,
             dark = dark,
@@ -306,7 +314,12 @@ fun NoteEditDialog(
                         text = stringResource(R.string.mathcad_note_heading_toggle),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Switch(checked = heading, onCheckedChange = { heading = it })
+                    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+                    if (pixel) {
+                        PixelExpressiveSwitch(checked = heading, onCheckedChange = { heading = it })
+                    } else {
+                        Switch(checked = heading, onCheckedChange = { heading = it })
+                    }
                 }
             }
         },
@@ -335,6 +348,27 @@ fun NoteContextMenu(
     val dark = LocalIsDarkTheme.current
     val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
     val scheme = MaterialTheme.colorScheme
+    if (pixel) {
+        PixelExpressiveMenuPill(modifier = modifier) {
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Edit,
+                contentDescription = stringResource(R.string.mathcad_edit_note),
+                tint = scheme.onSurface,
+                onClick = onEdit,
+                size = 38.dp,
+                iconSize = 19.dp,
+            )
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Delete,
+                contentDescription = stringResource(R.string.mathcad_delete_note),
+                tint = scheme.error,
+                onClick = onDelete,
+                size = 38.dp,
+                iconSize = 19.dp,
+            )
+        }
+        return
+    }
     val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary

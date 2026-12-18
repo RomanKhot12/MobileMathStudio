@@ -27,6 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Fullscreen
+import com.example.mobilemathstudio.ui.theme.PixelExpressiveIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,21 +77,43 @@ fun GraphContextMenu(
     val pixel = com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
         com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-    val bg = if (pixel) scheme.surfaceContainerHigh else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
+    val bg = if (pixel) scheme.surfaceContainerHighest else if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
     val border = if (pixel) scheme.outlineVariant else if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
     val danger = if (pixel) scheme.error else if (dark) WinDanger else WinLightDanger
-    val shape = if (pixel) RoundedCornerShape(24.dp) else RoundedCornerShape(12.dp)
+    val shape = if (pixel) RoundedCornerShape(28.dp) else RoundedCornerShape(12.dp)
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(if (pixel) 0.90f else 1f) }
+    val motionOn = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
+    androidx.compose.runtime.LaunchedEffect(pixel, motionOn) {
+        if (pixel) pop.animateTo(1f, com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motionOn))
+    }
     Column(
         modifier = modifier
-            .widthIn(min = 220.dp)
+            .then(
+                if (pixel) Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                else Modifier,
+            )
+            .widthIn(min = 224.dp)
             .clip(shape)
             .background(bg)
             .then(if (pixel) Modifier else Modifier.border(1.dp, border, shape))
-            .padding(vertical = 6.dp, horizontal = if (pixel) 6.dp else 0.dp),
+            .padding(vertical = if (pixel) 8.dp else 6.dp, horizontal = if (pixel) 8.dp else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(if (pixel) 4.dp else 0.dp),
     ) {
-        GraphMenuRow(Icons.Outlined.Fullscreen, stringResource(R.string.graph_fullscreen), tint, onFullscreen, pixel)
-        GraphMenuRow(Icons.Outlined.Delete, stringResource(R.string.graph_delete_action), danger, onDelete, pixel)
+        GraphMenuRow(
+            if (pixel) Icons.Rounded.Fullscreen else Icons.Outlined.Fullscreen,
+            stringResource(R.string.graph_fullscreen),
+            tint,
+            onFullscreen,
+            pixel,
+        )
+        GraphMenuRow(
+            if (pixel) Icons.Rounded.Delete else Icons.Outlined.Delete,
+            stringResource(R.string.graph_delete_action),
+            danger,
+            onDelete,
+            pixel,
+        )
     }
 }
 
@@ -271,27 +297,44 @@ fun GraphFullscreenOverlay(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(10.dp)
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(
-                    if (pixel) androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
-                    else if (dark) Color(0xE61C1C1E)
-                    else WinLightCardTop.copy(alpha = 0.94f),
-                )
-                .pressableScale(onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Outlined.Close,
+        if (pixel) {
+            PixelExpressiveIconButton(
+                icon = Icons.Rounded.Close,
                 contentDescription = stringResource(R.string.graph_close),
                 tint = primary,
-                modifier = Modifier.size(20.dp),
+                containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh,
+                onClick = onClose,
+                size = 44.dp,
+                iconSize = 22.dp,
+                restCorner = 22.dp,
+                pressedCorner = 12.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(12.dp),
             )
+        } else {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(10.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (dark) Color(0xE61C1C1E)
+                        else WinLightCardTop.copy(alpha = 0.94f),
+                    )
+                    .pressableScale(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.graph_close),
+                    tint = primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
 
         if (traces.isNotEmpty()) {

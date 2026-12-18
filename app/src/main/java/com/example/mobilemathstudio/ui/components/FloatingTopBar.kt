@@ -17,11 +17,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Functions
+import androidx.compose.material.icons.rounded.IosShare
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -252,52 +258,60 @@ private fun PixelFloatingTopBar(
 ) {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
     val view = androidx.compose.ui.platform.LocalView.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val animations = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
     var selected by androidx.compose.runtime.mutableIntStateOf(-1)
     androidx.compose.runtime.LaunchedEffect(settingsOpen) {
         if (settingsOpen) selected = 0
     }
     val pillIndex by androidx.compose.animation.core.animateFloatAsState(
         targetValue = selected.coerceAtLeast(0).toFloat(),
-        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(
-            com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current,
-        ),
+        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(animations),
         label = "pixel-toolbar-pill",
     )
     val actions = listOf(
-        Triple(Icons.Outlined.Menu, stringResource(R.string.cd_settings), onOpenSettings),
-        Triple(Icons.Outlined.Functions, stringResource(R.string.cd_import_latex), onImportLatex),
-        Triple(Icons.Outlined.AddPhotoAlternate, stringResource(R.string.cd_insert_image), onInsertImage),
-        Triple(Icons.Outlined.IosShare, stringResource(R.string.cd_export), onExport),
-        Triple(Icons.Outlined.Dashboard, stringResource(R.string.cd_canvas_manager), onOpenCanvasManager),
+        Triple(
+            if (settingsOpen) Icons.AutoMirrored.Rounded.MenuOpen else Icons.Rounded.Menu,
+            stringResource(R.string.cd_settings),
+            onOpenSettings,
+        ),
+        Triple(Icons.Rounded.Functions, stringResource(R.string.cd_import_latex), onImportLatex),
+        Triple(Icons.Rounded.AddPhotoAlternate, stringResource(R.string.cd_insert_image), onInsertImage),
+        Triple(Icons.Rounded.IosShare, stringResource(R.string.cd_export), onExport),
+        Triple(Icons.Rounded.Dashboard, stringResource(R.string.cd_canvas_manager), onOpenCanvasManager),
     )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
+        // Pure Material 3 Expressive floating toolbar: tonal surfaceContainerHigh pill,
+        // zero drop shadows, zero glass borders, GPU-driven spatial spring active capsule.
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(58.dp)
-                .shadow(3.dp, androidx.compose.foundation.shape.CircleShape)
+                .height(60.dp)
                 .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(scheme.secondaryContainer),
+                .background(scheme.surfaceContainerHigh),
         ) {
-            val slot = maxWidth / actions.size
+            val slotDp = maxWidth / actions.size
+            val slotPx = with(density) { slotDp.toPx() }
             if (selected >= 0) {
                 Box(
                     modifier = Modifier
                         .padding(vertical = 6.dp, horizontal = 6.dp)
-                        .offset(x = slot * pillIndex)
-                        .width(slot - 12.dp)
-                        .height(46.dp)
+                        .graphicsLayer {
+                            translationX = slotPx * pillIndex
+                        }
+                        .width(slotDp - 12.dp)
+                        .height(48.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape)
                         .background(scheme.primaryContainer),
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth().height(58.dp),
+                modifier = Modifier.fillMaxWidth().height(60.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 actions.forEachIndexed { index, (icon, description, action) ->
@@ -315,22 +329,6 @@ private fun PixelFloatingTopBar(
                     )
                 }
             }
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = slot)
-                    .width(1.dp)
-                    .height(22.dp)
-                    .background(scheme.onSecondaryContainer.copy(alpha = 0.28f)),
-            )
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = slot * (actions.size - 1))
-                    .width(1.dp)
-                    .height(22.dp)
-                    .background(scheme.onSecondaryContainer.copy(alpha = 0.28f)),
-            )
         }
     }
 }
@@ -349,19 +347,32 @@ private fun PixelBarButton(
     val pressed by interaction.collectIsPressedAsState()
     val motion = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
     val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed) 1.15f else 1f,
-        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motion),
+        targetValue = if (pressed) 0.90f else if (selected) 1.06f else 1f,
+        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.fastSpatial(motion),
         label = "pixel-bar-icon",
     )
     val turn by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (spin && pressed) 12f else 0f,
-        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.spatial(motion),
+        targetValue = if (spin && pressed) 14f else 0f,
+        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.fastSpatial(motion),
         label = "pixel-bar-spin",
+    )
+    val tint by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.effects(motion),
+        label = "pixel-bar-tint",
+    )
+    val corner by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (pressed) 14.dp else 24.dp,
+        animationSpec = com.example.mobilemathstudio.ui.theme.PixelMotion.fastSpatial(motion),
+        label = "pixel-bar-corner",
     )
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(60.dp)
+            .padding(horizontal = 4.dp, vertical = 5.dp)
+            .clip(RoundedCornerShape(corner))
+            .background(if (pressed && !selected) scheme.surfaceContainerHighest else Color.Transparent)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -373,7 +384,7 @@ private fun PixelBarButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (selected) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
+            tint = tint,
             modifier = Modifier.size(22.dp),
         )
     }
