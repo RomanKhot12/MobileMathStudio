@@ -99,19 +99,29 @@ object CanvasImageStorage {
     suspend fun importPickedImage(context: Context, sourceUri: Uri): Pair<String, Float>? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val dir = File(context.filesDir, "canvas_images").apply { mkdirs() }
-                val dest = File(dir, "${UUID.randomUUID()}.img")
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                    dest.outputStream().use { output -> input.copyTo(output) }
+                    BitmapFactory.decodeStream(input, null, bounds)
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                val ratio = (bounds.outWidth.toFloat() / bounds.outHeight.toFloat()).coerceIn(0.25f, 4f)
+
+                var sample = 1
+                val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                while (longest / sample > MAX_DIM) sample *= 2
+
+                val decode = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bmp = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, decode)
                 } ?: return@runCatching null
 
-                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(dest.absolutePath, opts)
-                val ratio = if (opts.outWidth > 0 && opts.outHeight > 0) {
-                    (opts.outWidth.toFloat() / opts.outHeight.toFloat()).coerceIn(0.25f, 4f)
-                } else {
-                    1.333f
+                val dir = File(context.filesDir, "canvas_images").apply { mkdirs() }
+                val dest = File(dir, "${UUID.randomUUID()}.jpg")
+                dest.outputStream().use { output ->
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, output)
                 }
+                val image = bmp.asImageBitmap()
+                synchronized(cache) { cache.put(dest.absolutePath, image) }
                 dest.absolutePath to ratio
             }.getOrNull()
         }
@@ -238,36 +248,11 @@ fun CanvasImageContent(
             }
         }
 
+        // Bottom-right duplicate button intentionally removed: fullscreen is triggered via
+        // the working top-right CornerFullscreenButton and the long-press popup menu, while
+        // resizing uses smooth two-finger pinch on the card.
         LaunchedEffect(showResizeHandle) {
-            if (!showResizeHandle) onResizeHandleBounds(null)
-        }
-        if (showResizeHandle) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .size(if (pixel) 32.dp else 28.dp)
-                    .onGloballyPositioned { onResizeHandleBounds(it) }
-                    .clip(handleShape)
-                    .background(handleBg.copy(alpha = if (pixel) 0.96f else 0.92f))
-                    .semantics { contentDescription = resizeCd }
-                    .pointerInput(uri) {
-                        detectDragGestures { change, dragAmount ->
-                            change.consume()
-                            val dxWorldPx = dragAmount.x / currentZoom
-                            val deltaDp = with(density) { dxWorldPx.toDp().value }
-                            currentResize(deltaDp)
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = if (pixel) Icons.Rounded.OpenInFull else Icons.Outlined.OpenInFull,
-                    contentDescription = null,
-                    tint = handleInk,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
+            onResizeHandleBounds(null)
         }
     }
 }
@@ -315,7 +300,7 @@ fun ImageContextMenu(
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (dark) WinTextPrimary else WinLightTextPrimary
     val danger = if (dark) WinDanger else WinLightDanger
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
             .background(bg, shape)

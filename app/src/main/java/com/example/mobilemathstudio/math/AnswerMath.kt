@@ -86,14 +86,24 @@ object AnswerMath {
         return MathDocument(root = MathNode.Row(nodes))
     }
 
-    /** A full answer row, including the `x =` label when there is one. */
+    private val SUBSCRIPT_LABEL = Regex("""^([A-Za-z])_\{?([A-Za-z0-9]+)\}?$""")
+
+    /** A full answer row, including the `x =` (or `z₁ =`) label when there is one. */
     fun lineDocument(line: AnswerLine, mixed: Boolean): MathDocument {
         val value = document(line.value, mixed)
         if (line.label.isEmpty()) return value
-        val label = if (line.label.length == 1 && line.label[0].isLetter()) {
-            listOf(MathNode.Text(line.label), MathNode.Text(" = "))
-        } else {
-            listOf(MathNode.Text("${line.label} = "))
+        val subMatch = SUBSCRIPT_LABEL.matchEntire(line.label)
+        val label: List<MathNode> = when {
+            subMatch != null -> listOf(
+                MathNode.Subscript(
+                    MathNode.Text(subMatch.groupValues[1]),
+                    MathNode.Text(subMatch.groupValues[2]),
+                ),
+                MathNode.Text(" = "),
+            )
+            line.label.length == 1 && line.label[0].isLetter() ->
+                listOf(MathNode.Text(line.label), MathNode.Text(" = "))
+            else -> listOf(MathNode.Text("${line.label} = "))
         }
         return MathDocument(root = MathNode.Row(label + value.root.children))
     }

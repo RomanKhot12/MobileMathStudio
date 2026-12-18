@@ -656,6 +656,7 @@ fun TypeModeWorkspace(
                                 graphMenuId = null
                                 state.clearFocus()
                             },
+                            isFullscreenGraph = fullscreenGraphId == cell.id,
                             onOpenImageFullscreen = {
                                 fullscreenImageId = cell.id
                                 state.dismissMenu()
@@ -923,19 +924,7 @@ fun TypeModeWorkspace(
             ),
         ) {
         GraphFullscreenOverlay(
-            traces = state.tracesForGraph(fullscreenCell).mapIndexed { index, (id, label) ->
-                val src = state.cells.firstOrNull { it.id == id }
-                GraphTrace(
-                    cellId = id,
-                    label = label,
-                    color = tracePalette[index % tracePalette.size],
-                    documents = when (src?.kind) {
-                        CellKind.Formula -> listOf(src.document)
-                        CellKind.System -> src.equations
-                        else -> emptyList()
-                    },
-                )
-            },
+            traces = buildGraphTraces(state, fullscreenCell, tracePalette),
             viewport = fullscreenCell.graph?.viewport ?: GraphViewport(),
             onPan = { dx, dy -> state.panGraph(fullscreenCell.id, dx, dy) },
             onZoom = { factor, x, y -> state.zoomGraph(fullscreenCell.id, factor, x, y) },
@@ -943,6 +932,36 @@ fun TypeModeWorkspace(
             onClose = { fullscreenGraphId = null },
         )
         }
+    }
+}
+
+/** Builds graph traces where every individual equation in a system receives its own palette color. */
+private fun buildGraphTraces(
+    state: TypeCanvasState,
+    graphCell: InputCell,
+    palette: List<Color>,
+): List<GraphTrace> {
+    var cursor = 0
+    return state.tracesForGraph(graphCell).map { (id, label) ->
+        val src = state.cells.firstOrNull { it.id == id }
+        val lines = label.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val perLine = lines.map {
+            val c = palette[cursor % palette.size]
+            cursor += 1
+            c
+        }
+        val primary = perLine.firstOrNull() ?: palette[cursor++ % palette.size]
+        GraphTrace(
+            cellId = id,
+            label = label,
+            color = primary,
+            documents = when (src?.kind) {
+                CellKind.Formula -> listOf(src.document)
+                CellKind.System -> src.equations
+                else -> emptyList()
+            },
+            lineColors = perLine,
+        )
     }
 }
 
@@ -1032,6 +1051,7 @@ private fun CanvasCellCard(
     reportGraphChips: (LayoutCoordinates?) -> Unit,
     reportCornerControl: (String, LayoutCoordinates?) -> Unit,
     onOpenGraphFullscreen: () -> Unit,
+    isFullscreenGraph: Boolean,
     onOpenImageFullscreen: () -> Unit,
     onInspect: (String) -> Unit,
 ) {
@@ -1121,6 +1141,11 @@ private fun CanvasCellCard(
                 modifier = Modifier.matchParentSize(),
             )
         } else {
+            val glassCorner by animateDpAsState(
+                targetValue = if (focused || menuOpen || cell.selected || cell.systemMenuOpen || armed || graphHot) 16.dp else 24.dp,
+                animationSpec = PixelMotion.spatial(LocalAnimationsEnabled.current),
+                label = "glass-card-corner",
+            )
             CardLiquidGlassBackdrop(
                 dark = dark,
                 accent = accent,
@@ -1128,7 +1153,7 @@ private fun CanvasCellCard(
                 tintAlpha = glassTintAlpha,
                 borderColor = borderColor,
                 borderWidth = borderWidth,
-                cornerRadius = 14.dp,
+                cornerRadius = glassCorner,
                 modifier = Modifier.matchParentSize(),
             )
         }
@@ -1170,23 +1195,14 @@ private fun CanvasCellCard(
                 CellKind.Graph -> {
                     val tracePalette = canvasTracePalette(dark)
                     GraphBoard(
-                        traces = state.tracesForGraph(cell).mapIndexed { index, (id, label) ->
-                            val src = state.cells.firstOrNull { it.id == id }
-                            GraphTrace(
-                                cellId = id,
-                                label = label,
-                                color = tracePalette[index % tracePalette.size],
-                                documents = when (src?.kind) {
-                                    CellKind.Formula -> listOf(src.document)
-                                    CellKind.System -> src.equations
-                                    else -> emptyList()
-                                },
-                            )
-                        },
+                        traces = buildGraphTraces(state, cell, tracePalette),
                         viewport = cell.graph?.viewport ?: GraphViewport(),
                         onPlotBounds = reportGraphPlot,
                         onChipRowBounds = reportGraphChips,
                         onRemoveTrace = { sourceId -> state.removeGraphSource(cell.id, sourceId) },
+                        onFit = { w, h ->
+                            if (!isFullscreenGraph) state.fitGraphIsometric(cell.id, w, h)
+                        },
                     )
                 }
                 CellKind.Image -> {
@@ -1494,7 +1510,7 @@ private fun ResultRow(
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(if (pixel) 20.dp else 12.dp))
+                .clip(RoundedCornerShape(if (pixel) 20.dp else 18.dp))
                 .background(plate)
                 .then(if (cell.canToggleExactDecimal) Modifier.clickable(onClick = onToggle) else Modifier)
                 .padding(horizontal = 10.dp, vertical = 4.dp)

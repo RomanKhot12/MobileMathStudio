@@ -135,7 +135,9 @@ fun MathCadApp() {
 
     val performanceMonitor = rememberPerformanceMonitor()
     val performance = rememberPerformanceSnapshot(settings.performanceMode, performanceMonitor)
-    typeCanvas.animationsEnabled = performance.animationsEnabled
+    typeCanvas.animationsEnabled =
+        settings.designStyle == com.example.mobilemathstudio.settings.DesignStyle.GooglePixel ||
+            performance.animationsEnabled
     val drawerState = rememberDrawerState(initialValue = androidx.compose.material3.DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -398,6 +400,8 @@ fun MathCadApp() {
                                 typeCanvas.insertFraction()
                             com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertPower ->
                                 typeCanvas.insertPower()
+                            com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertSubscript ->
+                                typeCanvas.insertSubscript()
                             com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertSqrt ->
                                 typeCanvas.insertSqrt()
                             com.example.mobilemathstudio.ui.keyboard.KeyAction.InsertNthRoot ->

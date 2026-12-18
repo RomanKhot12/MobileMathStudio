@@ -96,6 +96,7 @@ object KeyboardLayouts {
             KeySpec("∫", KeyAction.Insert("∫(")),
             KeySpec("Σ", KeyAction.Insert("Σ(,)", cursorBack = 2)),
             KeySpec("𝑥ⁿ", KeyAction.InsertPower, icon = KeyIcon.Power),
+            KeySpec("𝑥ₙ", KeyAction.InsertSubscript, icon = KeyIcon.Subscript),
         ),
         listOf(
             KeySpec("[", KeyAction.Insert("[")),

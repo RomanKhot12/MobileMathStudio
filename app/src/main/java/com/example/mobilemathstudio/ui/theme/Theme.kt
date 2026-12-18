@@ -187,9 +187,10 @@ private fun PixelTheme(
 ) {
     val darkTheme = resolveDarkTheme(themeMode)
     val context = LocalContext.current
+    val pixelAnimations = true
     val colorScheme = rememberFlowingScheme(
         PixelColors.scheme(context, pixelPalette, darkTheme),
-        performance.animationsEnabled,
+        pixelAnimations,
     )
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -207,7 +208,9 @@ private fun PixelTheme(
         LocalConfiguration provides localizedContext.resources.configuration,
         LocalResources provides localizedContext.resources,
         LocalAccentColor provides colorScheme.primary,
-        LocalAnimationsEnabled provides performance.animationsEnabled,
+        // Pixel preset has zero GPU blur shaders, so expressive springs run cleanly at 60/120 FPS
+        // and must not be silently disabled by Liquid Glass's Auto FPS downgrader.
+        LocalAnimationsEnabled provides pixelAnimations,
         LocalAnswerLayout provides answerLayout,
         LocalDecimalPlaces provides DecimalDisplay.clamp(decimalPlaces),
         LocalGlassQuality provides GlassQuality.Scrim,

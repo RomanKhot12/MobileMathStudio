@@ -147,8 +147,9 @@ object LatexImporter {
                     }
                     c == '_' -> {
                         pos++
-                        val sub = linearOf(wrap(readArgument()))
-                        buf.append('_').append(sub)
+                        val base = takeBase(out, buf)
+                        flush()
+                        out += MathNode.Subscript(base, wrap(readArgument()))
                     }
                     c == '\\' -> {
                         val command = readCommand()
@@ -327,6 +328,10 @@ object LatexImporter {
         is MathNode.Power -> MathNode.Power(
             foldChild(rewriteNode(node.base)),
             foldChild(rewriteNode(node.exp)),
+        )
+        is MathNode.Subscript -> MathNode.Subscript(
+            foldChild(rewriteNode(node.base)),
+            foldChild(rewriteNode(node.sub)),
         )
         is MathNode.Root -> MathNode.Root(
             index = node.index?.let { foldChild(rewriteNode(it)) },

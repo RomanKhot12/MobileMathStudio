@@ -17,20 +17,26 @@ fun resolveExportGraphTraces(
     if (graph.kind != CellKind.Graph) return emptyList()
     val ids = graph.graph?.linkedCellIds.orEmpty()
     val resolved = ArrayList<GraphTrace>(ids.size)
+    var colorCursor = 0
     for (id in ids) {
         val src = cellsById[id] ?: continue
         val labels = src.plotExpressions()
         if (labels.isEmpty()) continue
-        val index = resolved.size
+        val perLine = labels.map {
+            val c = GraphSeriesPalette[colorCursor % GraphSeriesPalette.size]
+            colorCursor += 1
+            c
+        }
         resolved += GraphTrace(
             cellId = id,
             label = labels.joinToString("\n"),
-            color = GraphSeriesPalette[index % GraphSeriesPalette.size],
+            color = perLine.first(),
             documents = when (src.kind) {
                 CellKind.Formula -> listOf(src.document)
                 CellKind.System -> src.equations
                 CellKind.Graph, CellKind.Image, CellKind.Note -> emptyList()
             },
+            lineColors = perLine,
         )
     }
     return resolved
@@ -44,12 +50,10 @@ fun expandGraphSeries(traces: List<GraphTrace>): Pair<List<String>, List<Color>>
     val labels = ArrayList<String>(traces.size)
     val colors = ArrayList<Color>(traces.size)
     for (trace in traces) {
-        for (raw in trace.label.split('\n')) {
-            val trimmed = raw.trim()
-            if (trimmed.isNotEmpty()) {
-                labels += trimmed
-                colors += trace.color
-            }
+        val lines = trace.label.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        lines.forEachIndexed { idx, trimmed ->
+            labels += trimmed
+            colors += trace.lineColors.getOrElse(idx) { trace.color }
         }
     }
     return labels to colors

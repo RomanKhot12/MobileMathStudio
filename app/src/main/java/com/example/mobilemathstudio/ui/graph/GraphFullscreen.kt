@@ -237,7 +237,8 @@ fun GraphFullscreenOverlay(
     val slop = LocalViewConfiguration.current.touchSlop
     val grouped = traces.map { it.label }.filter { it.isNotBlank() }
     val colors = traces.flatMap { trace ->
-        trace.label.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.map { trace.color }
+        val lines = trace.label.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        lines.mapIndexed { idx, _ -> trace.lineColors.getOrElse(idx) { trace.color } }
     }
 
     Box(
@@ -397,24 +398,35 @@ fun GraphFullscreenOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(trace.color, CircleShape),
-                        )
                         if (trace.documents.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                trace.documents.forEach { doc ->
-                                    StructuredMathView(
-                                        document = doc,
-                                        focused = false,
-                                        textColor = primary,
-                                        fontSize = 14.sp,
-                                        captureCaretTaps = false,
-                                    )
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                trace.documents.forEachIndexed { idx, doc ->
+                                    val dotColor = trace.lineColors.getOrElse(idx) { trace.color }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .background(dotColor, CircleShape),
+                                        )
+                                        StructuredMathView(
+                                            document = doc,
+                                            focused = false,
+                                            textColor = primary,
+                                            fontSize = 14.sp,
+                                            captureCaretTaps = false,
+                                        )
+                                    }
                                 }
                             }
                         } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(trace.color, CircleShape),
+                            )
                             Text(text = trace.label, color = primary, fontSize = 14.sp)
                         }
                     }

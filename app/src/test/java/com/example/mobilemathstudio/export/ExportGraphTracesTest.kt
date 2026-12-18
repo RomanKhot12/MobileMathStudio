@@ -56,7 +56,7 @@ class ExportGraphTracesTest {
         val (labels, colors) = expandGraphSeries(traces)
         assertEquals(listOf("y=x^2", "y=2x+1", "x=1"), labels)
         assertEquals(
-            listOf(GraphSeriesPalette[0], GraphSeriesPalette[1], GraphSeriesPalette[1]),
+            listOf(GraphSeriesPalette[0], GraphSeriesPalette[1], GraphSeriesPalette[2]),
             colors,
         )
 

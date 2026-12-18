@@ -25,8 +25,9 @@ object PixelMotion {
     fun <T> spatial(enabled: Boolean): FiniteAnimationSpec<T> =
         if (enabled) expressiveScheme.defaultSpatialSpec() else snap()
 
+    /** Lively, clearly visible M3 Expressive spring for key morphing, presses, and chips. */
     fun <T> fastSpatial(enabled: Boolean): FiniteAnimationSpec<T> =
-        if (enabled) expressiveScheme.fastSpatialSpec() else snap()
+        if (enabled) androidx.compose.animation.core.spring(dampingRatio = 0.65f, stiffness = 520f) else snap()
 
     fun <T> effects(enabled: Boolean): FiniteAnimationSpec<T> =
         if (enabled) expressiveScheme.defaultEffectsSpec() else snap()

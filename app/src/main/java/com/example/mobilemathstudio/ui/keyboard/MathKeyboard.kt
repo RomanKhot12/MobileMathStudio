@@ -141,7 +141,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val KeyHeight = 46.dp
-private val KeyRadius = 14.dp
+private val KeyRadius = 20.dp
 private val KeyGap = 6.dp
 private const val HOLD_MS = 280L
 
@@ -508,6 +508,24 @@ private fun KeyboardPage(
                         }
                         if (layer == KeyboardLayer.Letters && rowIndex == rows.lastIndex) {
                             MathKey(
+                                slotId = "$layer-$script-subscript",
+                                spec = KeySpec(
+                                    "𝑥ₙ",
+                                    KeyAction.InsertSubscript,
+                                    icon = KeyIcon.Subscript,
+                                    weight = 1.25f,
+                                ),
+                                accent = accent,
+                                dark = dark,
+                                glassLook = glassLook,
+                                registry = registry,
+                                hostCoords = hostCoords,
+                                scrollOffsetPx = scrollOffsetPx,
+                                screenWidthPx = screenWidthPx,
+                                onClick = { onAction(KeyAction.InsertSubscript) },
+                                keyHeight = compactKeyHeight,
+                            )
+                            MathKey(
                                 slotId = "$layer-$script-globe",
                                 spec = KeySpec(
                                     "🌐",
@@ -523,6 +541,7 @@ private fun KeyboardPage(
                                 scrollOffsetPx = scrollOffsetPx,
                                 screenWidthPx = screenWidthPx,
                                 onClick = { onAction(KeyAction.SwitchScript(nextScript(script))) },
+                                keyHeight = compactKeyHeight,
                             )
                         }
                     }
@@ -587,7 +606,7 @@ internal enum class KeyRole { Digit, Operator, Template, Function, Utility, Prim
 
 private val OPERATOR_LABELS = setOf("+", "−", "×", "÷", "=", "%", "(", ")", "()", "[", "]")
 private val UPRIGHT_SYMBOLS = setOf("π", "Σ")
-private val TEMPLATE_ICONS = setOf(KeyIcon.Fraction, KeyIcon.Power, KeyIcon.Sqrt, KeyIcon.NthRoot, KeyIcon.System)
+private val TEMPLATE_ICONS = setOf(KeyIcon.Fraction, KeyIcon.Power, KeyIcon.Subscript, KeyIcon.Sqrt, KeyIcon.NthRoot, KeyIcon.System)
 
 internal fun keyRole(spec: KeySpec): KeyRole = when {
     spec.danger -> KeyRole.Danger
@@ -1140,6 +1159,7 @@ private fun KeyContent(
         }
         KeyIcon.Fraction -> MathKeyGlyph(MathKeyKind.Fraction, color)
         KeyIcon.Power -> MathKeyGlyph(MathKeyKind.Power, color)
+        KeyIcon.Subscript -> MathKeyGlyph(MathKeyKind.Subscript, color)
         KeyIcon.Sqrt -> MathKeyGlyph(MathKeyKind.Sqrt, color)
         KeyIcon.NthRoot -> MathKeyGlyph(MathKeyKind.NthRoot, color)
         KeyIcon.System -> KeyLabel("{", color, 24.sp, weight = FontWeight.Light)

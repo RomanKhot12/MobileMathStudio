@@ -21,6 +21,7 @@ sealed class KeyAction {
     data class InsertExponent(val token: String) : KeyAction()
     data object InsertFraction : KeyAction()
     data object InsertPower : KeyAction()
+    data object InsertSubscript : KeyAction()
     data object InsertSqrt : KeyAction()
     data object InsertNthRoot : KeyAction()
     data object InsertSystem : KeyAction()
@@ -85,6 +86,7 @@ enum class KeyIcon {
     Globe,
     Fraction,
     Power,
+    Subscript,
     Sqrt,
     NthRoot,
     System,

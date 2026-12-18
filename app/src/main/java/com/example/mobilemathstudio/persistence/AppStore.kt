@@ -362,6 +362,8 @@ class AppStore(context: Context) {
                 .put("n", nodeToJson(node.num)).put("d", nodeToJson(node.den))
             is MathNode.Power -> JSONObject().put("t", "pow")
                 .put("b", nodeToJson(node.base)).put("e", nodeToJson(node.exp))
+            is MathNode.Subscript -> JSONObject().put("t", "sub")
+                .put("b", nodeToJson(node.base)).put("s", nodeToJson(node.sub))
             is MathNode.Root -> JSONObject().put("t", "root")
                 .put("rad", nodeToJson(node.radicand))
                 .put("idx", node.index?.let { nodeToJson(it) })
@@ -383,6 +385,10 @@ class AppStore(context: Context) {
             "pow" -> MathNode.Power(
                 nodeFromJson(o.getJSONObject("b")),
                 nodeFromJson(o.getJSONObject("e")),
+            )
+            "sub" -> MathNode.Subscript(
+                nodeFromJson(o.getJSONObject("b")),
+                nodeFromJson(o.getJSONObject("s")),
             )
             "root" -> MathNode.Root(
                 index = o.optJSONObject("idx")?.let { nodeFromJson(it) },

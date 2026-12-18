@@ -12,6 +12,7 @@ sealed class MathNode {
     data class Row(val children: List<MathNode>) : MathNode()
     data class Fraction(val num: MathNode, val den: MathNode) : MathNode()
     data class Power(val base: MathNode, val exp: MathNode) : MathNode()
+    data class Subscript(val base: MathNode, val sub: MathNode) : MathNode()
     data class Root(val index: MathNode?, val radicand: MathNode) : MathNode()
     data class Parens(val inner: MathNode) : MathNode()
 }
@@ -60,6 +61,11 @@ fun linearize(node: MathNode): String = when (node) {
         val b = linearize(node.base).let { if (it.length <= 1) it else "($it)" }
         val e = linearize(node.exp)
         "$b^($e)"
+    }
+    is MathNode.Subscript -> {
+        val b = linearize(node.base)
+        val s = linearize(node.sub)
+        if (s.isEmpty()) b else if (s.all { it.isLetterOrDigit() }) "${b}_$s" else "${b}_{$s}"
     }
     is MathNode.Root -> {
         val rad = linearize(node.radicand)
@@ -114,6 +120,71 @@ object MathEditor {
     fun insertPower(doc: MathDocument): MathDocument {
         val pow = MathNode.Power(MathNode.Hole(), MathNode.Hole())
         return insertNode(doc, pow, focusPathSuffix = listOf(0))
+    }
+
+    /**
+     * Inserts a real visual subscript slot (`x_□`). When the caret sits right after
+     * a variable or digit (e.g. `z`), wraps it as the base and places the caret inside
+     * the subscript slot below-right; otherwise inserts `□_□` and focuses the base.
+     */
+    fun insertSubscript(doc: MathDocument): MathDocument {
+        val path = doc.caret.path
+        val (_, current) = resolve(doc.root, path) ?: return doc
+        return when (current) {
+            is MathNode.Text -> {
+                val left = current.value.take(doc.caret.offset)
+                val right = current.value.drop(doc.caret.offset)
+                val (prefix, atom) = splitTrailingAtom(left)
+                if (atom.isEmpty()) {
+                    insertNode(doc, MathNode.Subscript(MathNode.Hole(), MathNode.Hole()), focusPathSuffix = listOf(0))
+                } else {
+                    spliceSubscript(doc, path, prefix, MathNode.Text(atom), right)
+                }
+            }
+            is MathNode.Row -> {
+                val idx = doc.caret.offset.coerceIn(0, current.children.size)
+                val prev = current.children.getOrNull(idx - 1)
+                if (prev != null && prev !is MathNode.Hole) {
+                    val kids = current.children.toMutableList()
+                    kids[idx - 1] = MathNode.Subscript(prev, MathNode.Hole())
+                    val newRoot = replaceAt(doc.root, path, MathNode.Row(kids)) as MathNode.Row
+                    doc.copy(root = newRoot, caret = MathCaret(path + (idx - 1) + 1, 0))
+                } else {
+                    insertNode(doc, MathNode.Subscript(MathNode.Hole(), MathNode.Hole()), focusPathSuffix = listOf(0))
+                }
+            }
+            else -> insertNode(doc, MathNode.Subscript(MathNode.Hole(), MathNode.Hole()), focusPathSuffix = listOf(0))
+        }
+    }
+
+    private fun spliceSubscript(
+        doc: MathDocument,
+        path: List<Int>,
+        prefix: String,
+        base: MathNode,
+        right: String,
+    ): MathDocument {
+        val sub = MathNode.Subscript(base, MathNode.Hole())
+        val pieces = mutableListOf<MathNode>()
+        if (prefix.isNotEmpty()) pieces += MathNode.Text(prefix)
+        val subIndexInPieces = pieces.size
+        pieces += sub
+        if (right.isNotEmpty()) pieces += MathNode.Text(right)
+        val parentPath = path.dropLast(1)
+        val slotIndex = path.lastOrNull()
+        val parent = resolve(doc.root, parentPath)?.second
+        return if (parent is MathNode.Row && slotIndex != null && slotIndex in parent.children.indices) {
+            val kids = parent.children.toMutableList()
+            kids.removeAt(slotIndex)
+            kids.addAll(slotIndex, pieces)
+            val newRoot = replaceAt(doc.root, parentPath, MathNode.Row(kids)) as MathNode.Row
+            doc.copy(root = newRoot, caret = MathCaret(parentPath + (slotIndex + subIndexInPieces) + 1, 0))
+        } else {
+            val replacement: MathNode = if (pieces.size == 1) sub else MathNode.Row(pieces)
+            val newRoot = replaceAt(doc.root, path, replacement) as MathNode.Row
+            val subPath = if (pieces.size == 1) path else path + subIndexInPieces
+            doc.copy(root = newRoot, caret = MathCaret(subPath + 1, 0))
+        }
     }
 
     /**
@@ -217,7 +288,7 @@ object MathEditor {
     }
 
     fun isTwoDTemplate(node: MathNode): Boolean =
-        node is MathNode.Fraction || node is MathNode.Power || node is MathNode.Root
+        node is MathNode.Fraction || node is MathNode.Power || node is MathNode.Subscript || node is MathNode.Root
 
     /**
      * True when every input window of a 2D template is empty.
@@ -226,6 +297,7 @@ object MathEditor {
     fun isTemplateBlank(node: MathNode): Boolean = when (node) {
         is MathNode.Fraction -> slotBlank(node.num) && slotBlank(node.den)
         is MathNode.Power -> slotBlank(node.base) && slotBlank(node.exp)
+        is MathNode.Subscript -> slotBlank(node.base) && slotBlank(node.sub)
         is MathNode.Root -> {
             val indexBlank = node.index == null || slotBlank(node.index)
             slotBlank(node.radicand) && indexBlank
@@ -378,6 +450,11 @@ object MathEditor {
             val e = pruneRange(node.exp, path + 1, doc, range) ?: MathNode.Hole()
             MathNode.Power(b, e)
         }
+        is MathNode.Subscript -> {
+            val b = pruneRange(node.base, path + 0, doc, range) ?: MathNode.Hole()
+            val s = pruneRange(node.sub, path + 1, doc, range) ?: MathNode.Hole()
+            MathNode.Subscript(b, s)
+        }
         is MathNode.Root -> {
             val idx = node.index?.let { pruneRange(it, path + 0, doc, range) ?: MathNode.Hole() }
             val radIdx = if (node.index == null) 0 else 1
@@ -440,7 +517,7 @@ object MathEditor {
             is MathNode.Text -> offset.coerceIn(0, node.value.length)
             else -> 0
         }
-        return doc.copy(caret = MathCaret(path, clamped))
+        return pruneVacatedHole(doc, MathCaret(path, clamped))
     }
 
     /** Puts the caret on a tapped node, clamping the offset to that node. */
@@ -451,12 +528,55 @@ object MathEditor {
             is MathNode.Row -> offset.coerceIn(0, node.children.size)
             else -> 0
         }
-        return doc.copy(caret = MathCaret(path, clamped))
+        return pruneVacatedHole(doc, MathCaret(path, clamped))
     }
 
     fun focusHole(doc: MathDocument, holeId: String): MathDocument {
         val path = findHole(doc.root, holeId, emptyList()) ?: return doc
-        return doc.copy(caret = MathCaret(path, 0))
+        return pruneVacatedHole(doc, MathCaret(path, 0))
+    }
+
+    /**
+     * When the caret leaves a trailing optional empty [MathNode.Hole] that sits inside
+     * a [MathNode.Row] beside real content (e.g. created by `confirmSlot` after `x^2`),
+     * remove that vacated hole automatically so no dangling empty boxes remain.
+     */
+    private fun pruneVacatedHole(doc: MathDocument, nextCaret: MathCaret): MathDocument {
+        val oldPath = doc.caret.path
+        if (oldPath.isEmpty() || oldPath == nextCaret.path) return doc.copy(caret = nextCaret)
+        val oldNode = resolve(doc.root, oldPath)?.second
+        if (oldNode !is MathNode.Hole) return doc.copy(caret = nextCaret)
+        val parentPath = oldPath.dropLast(1)
+        val removedIdx = oldPath.last()
+        val parent = resolve(doc.root, parentPath)?.second as? MathNode.Row
+            ?: return doc.copy(caret = nextCaret)
+        if (parent.children.size <= 1) return doc.copy(caret = nextCaret)
+        if (parent.children.count { it !is MathNode.Hole } == 0) return doc.copy(caret = nextCaret)
+
+        val kids = parent.children.toMutableList()
+        kids.removeAt(removedIdx)
+        val collapseRow = parentPath.isNotEmpty() && kids.size == 1
+        val replacement: MathNode = if (collapseRow) kids.first() else MathNode.Row(kids)
+        val newRoot = replaceAt(doc.root, parentPath, replacement) as MathNode.Row
+        val adjusted = adjustPathAfterRemoval(nextCaret.path, parentPath, removedIdx, collapseRow)
+        return clampCaret(newRoot, nextCaret.copy(path = adjusted))
+    }
+
+    private fun adjustPathAfterRemoval(
+        path: List<Int>,
+        parentPath: List<Int>,
+        removedIdx: Int,
+        collapsedSingleChildRow: Boolean,
+    ): List<Int> {
+        if (!path.startsWith(parentPath) || path.size <= parentPath.size) return path
+        val childIdx = path[parentPath.size]
+        val tail = path.drop(parentPath.size + 1)
+        val shifted = if (childIdx > removedIdx) childIdx - 1 else childIdx
+        return if (collapsedSingleChildRow) {
+            parentPath + tail
+        } else {
+            parentPath + shifted + tail
+        }
     }
 
     /** Sub-tree living at [path], or null when the path does not address a node. */
@@ -487,7 +607,7 @@ object MathEditor {
         for (depth in 1..path.size) {
             val anc = resolve(doc.root, path.take(depth))?.second ?: continue
             if (anc is MathNode.Fraction || anc is MathNode.Power ||
-                anc is MathNode.Root || anc is MathNode.Parens
+                anc is MathNode.Subscript || anc is MathNode.Root || anc is MathNode.Parens
             ) {
                 return true
             }
@@ -508,7 +628,7 @@ object MathEditor {
             val ancPath = path.take(depth)
             val anc = resolve(doc.root, ancPath)?.second ?: continue
             if (anc is MathNode.Fraction || anc is MathNode.Power ||
-                anc is MathNode.Root || anc is MathNode.Parens
+                anc is MathNode.Subscript || anc is MathNode.Root || anc is MathNode.Parens
             ) {
                 structurePath = ancPath
             }
@@ -527,9 +647,21 @@ object MathEditor {
             else -> null
         }
         if (nextHole != null) {
-            return doc.copy(caret = MathCaret(nextHole, 0))
+            return pruneVacatedHole(doc, MathCaret(nextHole, 0))
         }
-        return exitAfterStructure(doc, sp)
+        val exited = exitAfterStructure(doc, sp)
+        // If we just left an optional empty trailing hole inside the structure, prune it cleanly.
+        val oldNode = resolve(doc.root, path)?.second
+        return if (oldNode is MathNode.Hole) {
+            val oldParent = resolve(doc.root, path.dropLast(1))?.second
+            if (oldParent is MathNode.Row && oldParent.children.size > 1 && oldParent.children.any { it !is MathNode.Hole }) {
+                pruneVacatedHole(doc.copy(root = exited.root), exited.caret)
+            } else {
+                exited
+            }
+        } else {
+            exited
+        }
     }
 
     private fun indexOfCaretAmongHoles(holes: List<List<Int>>, path: List<Int>): Int {
@@ -566,7 +698,7 @@ object MathEditor {
                     }
                 }
             }
-            is MathNode.Fraction, is MathNode.Power, is MathNode.Root, is MathNode.Parens -> {
+            is MathNode.Fraction, is MathNode.Power, is MathNode.Subscript, is MathNode.Root, is MathNode.Parens -> {
                 val node = resolve(doc.root, sp)?.second ?: return doc
                 when (node) {
                     is MathNode.Row -> {
@@ -617,6 +749,11 @@ object MathEditor {
             when (parent) {
                 is MathNode.Power -> {
                     if (path.last() == 1 && slotBlank(parent.exp) && !slotBlank(parent.base)) {
+                        return unwrapPowerToBase(doc, parentPath, parent.base)
+                    }
+                }
+                is MathNode.Subscript -> {
+                    if (path.last() == 1 && slotBlank(parent.sub) && !slotBlank(parent.base)) {
                         return unwrapPowerToBase(doc, parentPath, parent.base)
                     }
                 }
@@ -698,6 +835,7 @@ object MathEditor {
             else caretAtEndOfBase(last, path + node.children.lastIndex)
         }
         is MathNode.Power -> caretAtEndOfBase(node.base, path + 0)
+        is MathNode.Subscript -> caretAtEndOfBase(node.base, path + 0)
         is MathNode.Fraction -> caretAtEndOfBase(node.num, path + 0)
         is MathNode.Root -> {
             val radIdx = if (node.index == null) 0 else 1
@@ -773,6 +911,10 @@ object MathEditor {
                 collectHoles(node.base, path + 0, out)
                 collectHoles(node.exp, path + 1, out)
             }
+            is MathNode.Subscript -> {
+                collectHoles(node.base, path + 0, out)
+                collectHoles(node.sub, path + 1, out)
+            }
             is MathNode.Root -> {
                 node.index?.let { collectHoles(it, path + 0, out) }
                 val radIdx = if (node.index == null) 0 else 1
@@ -804,6 +946,13 @@ object MathEditor {
             val e = collapseNode(node.exp)
             if (linearize(b).isBlank() && linearize(e).isBlank()) MathNode.Hole()
             else MathNode.Power(b, e)
+        }
+        is MathNode.Subscript -> {
+            val b = collapseNode(node.base)
+            val s = collapseNode(node.sub)
+            if (linearize(b).isBlank() && linearize(s).isBlank()) MathNode.Hole()
+            else if (linearize(s).isBlank()) b
+            else MathNode.Subscript(b, s)
         }
         is MathNode.Root -> {
             val rad = collapseNode(node.radicand)
@@ -1050,6 +1199,7 @@ object MathEditor {
         }
         is MathNode.Fraction -> MathNode.Fraction(consolidateNode(node.num), consolidateNode(node.den))
         is MathNode.Power -> MathNode.Power(consolidateNode(node.base), consolidateNode(node.exp))
+        is MathNode.Subscript -> MathNode.Subscript(consolidateNode(node.base), consolidateNode(node.sub))
         is MathNode.Root -> MathNode.Root(
             index = node.index?.let { consolidateNode(it) },
             radicand = consolidateNode(node.radicand),
@@ -1089,6 +1239,10 @@ object MathEditor {
                 lastEditableCaret(node.exp, path + 1)?.let { return it }
                 lastEditableCaret(node.base, path + 0)?.let { return it }
             }
+            is MathNode.Subscript -> {
+                lastEditableCaret(node.sub, path + 1)?.let { return it }
+                lastEditableCaret(node.base, path + 0)?.let { return it }
+            }
             is MathNode.Root -> {
                 val radIdx = if (node.index == null) 0 else 1
                 lastEditableCaret(node.radicand, path + radIdx)?.let { return it }
@@ -1108,7 +1262,7 @@ object MathEditor {
             is MathNode.Row -> {
                 if (index in parent.children.indices) removeStructure(doc, doc.caret.path) else doc
             }
-            is MathNode.Fraction, is MathNode.Power, is MathNode.Root, is MathNode.Parens -> {
+            is MathNode.Fraction, is MathNode.Power, is MathNode.Subscript, is MathNode.Root, is MathNode.Parens -> {
                 val newRoot = replaceAt(doc.root, doc.caret.path, MathNode.Hole()) as MathNode.Row
                 doc.copy(root = newRoot, caret = MathCaret(doc.caret.path, 0))
             }
@@ -1130,6 +1284,10 @@ object MathEditor {
             is MathNode.Power -> {
                 findFirstHole(node.base, basePath + 0)?.let { return it }
                 findFirstHole(node.exp, basePath + 1)?.let { return it }
+            }
+            is MathNode.Subscript -> {
+                findFirstHole(node.base, basePath + 0)?.let { return it }
+                findFirstHole(node.sub, basePath + 1)?.let { return it }
             }
             is MathNode.Root -> {
                 node.index?.let { findFirstHole(it, basePath + 0)?.let { c -> return c } }
@@ -1158,6 +1316,10 @@ object MathEditor {
             is MathNode.Power -> {
                 collectLeaves(node.base, path + 0, out)
                 collectLeaves(node.exp, path + 1, out)
+            }
+            is MathNode.Subscript -> {
+                collectLeaves(node.base, path + 0, out)
+                collectLeaves(node.sub, path + 1, out)
             }
             is MathNode.Root -> {
                 node.index?.let { collectLeaves(it, path + 0, out) }
@@ -1193,6 +1355,10 @@ object MathEditor {
                 findHole(node.base, id, path + 0)?.let { return it }
                 findHole(node.exp, id, path + 1)?.let { return it }
             }
+            is MathNode.Subscript -> {
+                findHole(node.base, id, path + 0)?.let { return it }
+                findHole(node.sub, id, path + 1)?.let { return it }
+            }
             is MathNode.Root -> {
                 node.index?.let { findHole(it, id, path + 0)?.let { p -> return p } }
                 val radIdx = if (node.index == null) 0 else 1
@@ -1217,6 +1383,11 @@ object MathEditor {
                 is MathNode.Power -> when (idx) {
                     0 -> node.base
                     1 -> node.exp
+                    else -> return null
+                }
+                is MathNode.Subscript -> when (idx) {
+                    0 -> node.base
+                    1 -> node.sub
                     else -> return null
                 }
                 is MathNode.Root -> {
@@ -1253,6 +1424,11 @@ object MathEditor {
             is MathNode.Power -> when (idx) {
                 0 -> root.copy(base = replaceAt(root.base, rest, replacement))
                 1 -> root.copy(exp = replaceAt(root.exp, rest, replacement))
+                else -> root
+            }
+            is MathNode.Subscript -> when (idx) {
+                0 -> root.copy(base = replaceAt(root.base, rest, replacement))
+                1 -> root.copy(sub = replaceAt(root.sub, rest, replacement))
                 else -> root
             }
             is MathNode.Root -> {

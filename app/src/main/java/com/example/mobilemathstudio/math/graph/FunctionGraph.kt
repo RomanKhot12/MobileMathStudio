@@ -100,9 +100,15 @@ object FunctionGraph {
                     series += sampleInequalityGroup(inequalityLines, window, steps, adaptive)
                 }
 
-                // Case 3: Pure equations/points/constants (preserve classic pairing across loose constants).
+                // Case 3: Pure equations/points/constants (including parametric x(t), y(t) pairs).
                 else -> {
+                    val consumed = HashSet<Int>()
+                    val parametric = extractParametricPairs(equationLines, consumed)
+                    for (pair in parametric) {
+                        series += sampleParametric(pair.xExpr, pair.yExpr, pair.label, window, steps, pair.sourceIndex)
+                    }
                     for (eqLine in equationLines) {
+                        if (eqLine.index in consumed) continue
                         when (val atom = classifyAtom(eqLine.raw)) {
                             is Atom.Point -> series += pointSeries(atom.label, atom.x, atom.y, eqLine.index)
                             is Atom.XConst -> looseXConsts += eqLine.index to atom
@@ -137,6 +143,104 @@ object FunctionGraph {
         sample(expressions, viewport.xMin, viewport.xMax, steps, viewport.yMin, viewport.yMax, adaptive)
 
     private data class IndexedLine(val index: Int, val raw: String)
+
+    private data class ParametricPair(
+        val xExpr: String,
+        val yExpr: String,
+        val label: String,
+        val sourceIndex: Int,
+    )
+
+    private val PARAM_X = Regex("""^x(?:\(t\))?=(.+)$""", RegexOption.IGNORE_CASE)
+    private val PARAM_Y = Regex("""^y(?:\(t\))?=(.+)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Recognizes parametric pairs `x(t) = f(t)`, `y(t) = g(t)` (or `x = f(t)`, `y = g(t)`)
+     * within a system so Lissajous figures, circles, and spirals plot smoothly.
+     */
+    private fun extractParametricPairs(
+        lines: List<IndexedLine>,
+        consumed: MutableSet<Int>,
+    ): List<ParametricPair> {
+        var xLine: Pair<IndexedLine, String>? = null
+        var yLine: Pair<IndexedLine, String>? = null
+        val out = mutableListOf<ParametricPair>()
+        for (line in lines) {
+            val compact = MathEngine.normalizeForCheck(line.raw)
+            val mx = PARAM_X.matchEntire(compact)
+            if (mx != null && xLine == null) {
+                val rhs = mx.groupValues[1]
+                val vars = MathEngine.collectUnknowns(rhs).map { it.lowercase() }.toSet()
+                if ("t" in vars && vars.all { it == "t" }) {
+                    xLine = line to rhs
+                    continue
+                }
+            }
+            val my = PARAM_Y.matchEntire(compact)
+            if (my != null && yLine == null) {
+                val rhs = my.groupValues[1]
+                val vars = MathEngine.collectUnknowns(rhs).map { it.lowercase() }.toSet()
+                if ("t" in vars && vars.all { it == "t" }) {
+                    yLine = line to rhs
+                    continue
+                }
+            }
+        }
+        val xl = xLine
+        val yl = yLine
+        if (xl != null && yl != null) {
+            consumed += xl.first.index
+            consumed += yl.first.index
+            out += ParametricPair(
+                xExpr = xl.second,
+                yExpr = yl.second,
+                label = "${xl.first.raw}, ${yl.first.raw}",
+                sourceIndex = xl.first.index,
+            )
+        }
+        return out
+    }
+
+    private fun sampleParametric(
+        xExpr: String,
+        yExpr: String,
+        label: String,
+        window: Window,
+        steps: Int,
+        sourceIndex: Int,
+    ): GraphSeries {
+        val cx = CompiledExpression.compileOrNull(xExpr) ?: return GraphSeries(label, emptyList(), sourceIndex = sourceIndex)
+        val cy = CompiledExpression.compileOrNull(yExpr) ?: return GraphSeries(label, emptyList(), sourceIndex = sourceIndex)
+        fun evalAt(t: Double): GraphPoint {
+            val env = mapOf("t" to t, "T" to t)
+            return GraphPoint(cx.evaluateOrNaN(env), cy.evaluateOrNaN(env))
+        }
+        val twoPi = 2.0 * kotlin.math.PI
+        val p0 = evalAt(0.0)
+        val p2pi = evalAt(twoPi)
+        val closedOn2Pi = p0.finite && p2pi.finite &&
+            abs(p0.x - p2pi.x) < 1e-3 && abs(p0.y - p2pi.y) < 1e-3
+        val tMin = 0.0
+        val tMax = if (closedOn2Pi) twoPi else 6.0 * kotlin.math.PI
+        val count = if (closedOn2Pi) max(steps * 3, 1200) else max(steps * 4, 1800)
+        val dt = (tMax - tMin) / count
+        val pts = ArrayList<GraphPoint>(count + 2)
+        val maxSpan = max(window.xSpan, window.ySpan) * 8.0
+        var prevFinite = false
+        for (i in 0..count) {
+            val p = evalAt(tMin + i * dt)
+            val ok = p.finite && abs(p.x) < maxSpan + abs(window.xMin) + abs(window.xMax) &&
+                abs(p.y) < maxSpan + abs(window.yMin) + abs(window.yMax)
+            if (ok) {
+                pts += p
+                prevFinite = true
+            } else if (prevFinite) {
+                pts += GraphPoint(Double.NaN, Double.NaN)
+                prevFinite = false
+            }
+        }
+        return GraphSeries(label = label, points = pts, sourceIndex = sourceIndex)
+    }
 
     private class Window(val xMin: Double, val xMax: Double, val yMin: Double, val yMax: Double) {
         val xSpan get() = xMax - xMin

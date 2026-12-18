@@ -18,6 +18,7 @@ object LatexCodec {
         is MathNode.Row -> node.children.joinToString("") { toLatex(it) }
         is MathNode.Fraction -> "\\frac{${toLatex(node.num)}}{${toLatex(node.den)}}"
         is MathNode.Power -> "{${toLatex(node.base)}}^{${toLatex(node.exp)}}"
+        is MathNode.Subscript -> "{${toLatex(node.base)}}_{${toLatex(node.sub)}}"
         is MathNode.Root -> if (node.index == null) {
             "\\sqrt{${toLatex(node.radicand)}}"
         } else {

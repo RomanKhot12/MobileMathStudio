@@ -57,6 +57,8 @@ data class GraphTrace(
     val label: String,
     val color: Color,
     val documents: List<MathDocument> = emptyList(),
+    /** Per-equation colors so multi-curve systems draw each curve in its own distinct color. */
+    val lineColors: List<Color> = emptyList(),
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -67,6 +69,7 @@ fun GraphBoard(
     onPlotBounds: (LayoutCoordinates) -> Unit,
     onChipRowBounds: (LayoutCoordinates?) -> Unit,
     onRemoveTrace: (String) -> Unit,
+    onFit: (widthPx: Float, heightPx: Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
@@ -75,15 +78,26 @@ fun GraphBoard(
     val primary = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
     val muted = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextMuted else WinLightTextMuted
     var pendingDelete by remember { mutableStateOf<GraphTrace?>(null) }
+    var plotSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     LaunchedEffect(traces.size) {
         if (traces.isEmpty()) onChipRowBounds(null)
+    }
+    // Always enforce strict 1:1 isometric proportions on the collapsed card
+    // (including right after returning from fullscreen).
+    LaunchedEffect(plotSize, viewport) {
+        if (plotSize.width > 1 && plotSize.height > 1 &&
+            !viewport.isOneToOne(plotSize.width.toFloat(), plotSize.height.toFloat())
+        ) {
+            onFit(plotSize.width.toFloat(), plotSize.height.toFloat())
+        }
     }
     // Keep one string per linked cell/system so FunctionGraph scopes inequality clipping
     // strictly inside each system `{ ... }`, while `seriesColors` maps every flattened line's `sourceIndex`.
     val groupedExpressions = remember(traces) { traces.map { it.label }.filter { it.isNotBlank() } }
     val seriesColors = remember(traces) {
         traces.flatMap { trace ->
-            trace.label.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.map { trace.color }
+            val lines = trace.label.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+            lines.mapIndexed { idx, _ -> trace.lineColors.getOrElse(idx) { trace.color } }
         }
     }
 
@@ -112,7 +126,10 @@ fun GraphBoard(
                         Modifier.border(1.dp, plotBorder, plotShape)
                     },
                 )
-                .onGloballyPositioned(onPlotBounds),
+                .onGloballyPositioned { coords ->
+                    plotSize = coords.size
+                    onPlotBounds(coords)
+                },
         ) {
             GraphPlotCanvas(
                 expressions = groupedExpressions,
@@ -208,27 +225,38 @@ private fun FunctionChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .background(trace.color, CircleShape),
-        )
         if (trace.documents.isNotEmpty()) {
             Column(
                 modifier = Modifier.wrapContentWidth(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                trace.documents.forEach { doc ->
-                    StructuredMathView(
-                        document = doc,
-                        focused = false,
-                        textColor = primary,
-                        fontSize = 16.sp,
-                        captureCaretTaps = false,
-                    )
+                trace.documents.forEachIndexed { idx, doc ->
+                    val dotColor = trace.lineColors.getOrElse(idx) { trace.color }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .background(dotColor, CircleShape),
+                        )
+                        StructuredMathView(
+                            document = doc,
+                            focused = false,
+                            textColor = primary,
+                            fontSize = 16.sp,
+                            captureCaretTaps = false,
+                        )
+                    }
                 }
             }
         } else {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .background(trace.color, CircleShape),
+            )
             Text(
                 text = trace.label,
                 color = primary,

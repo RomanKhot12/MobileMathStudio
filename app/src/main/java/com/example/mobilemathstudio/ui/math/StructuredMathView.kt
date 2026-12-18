@@ -250,11 +250,14 @@ private fun MathNodeView(
                 modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true),
             ) {
                 node.children.forEachIndexed { i, child ->
+                    val prev = node.children.getOrNull(i - 1)
+                    val afterOpenParen = prev is MathNode.Text && prev.value.endsWith("(") &&
+                        (child is MathNode.Power || child is MathNode.Subscript)
                     val alignMod = when (child) {
                         is MathNode.Fraction ->
                             Modifier.alignBy { it.measuredHeight / 2 }
                         else -> Modifier.alignByBaseline()
-                    }
+                    }.then(if (afterOpenParen) Modifier.padding(start = 2.dp) else Modifier)
                     Box(modifier = alignMod) {
                         MathNodeView(node = child, path = path + i, fontSize = fontSize, scope = scope)
                     }
@@ -289,7 +292,7 @@ private fun MathNodeView(
             }
         }
         is MathNode.Power -> {
-            val gapPx = with(LocalDensity.current) { 1.dp.roundToPx() }
+            val gapPx = with(LocalDensity.current) { 2.dp.roundToPx() }
             Layout(
                 modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true),
                 content = {
@@ -317,7 +320,7 @@ private fun MathNodeView(
                 }
                 // Exponent sits top-right; overlap the upper third of the base
                 // so it reads as a superscript, not a subscript.
-                val overlap = (baseP.height * 0.42f).toInt().coerceAtLeast(gapPx)
+                val overlap = (baseP.height * 0.44f).toInt().coerceAtLeast(gapPx)
                 val baseY = (expP.height - overlap).coerceAtLeast(0)
                 val width = baseP.width + gapPx + expP.width
                 val height = maxOf(baseY + baseP.height, expP.height)
@@ -328,6 +331,47 @@ private fun MathNodeView(
                 ) {
                     baseP.place(0, baseY)
                     expP.place(baseP.width + gapPx, 0)
+                }
+            }
+        }
+        is MathNode.Subscript -> {
+            val gapPx = with(LocalDensity.current) { 1.dp.roundToPx() }
+            Layout(
+                modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true),
+                content = {
+                    SlotBox(
+                        node = node.base,
+                        path = path + 0,
+                        fontSize = fontSize,
+                        scope = scope,
+                        modifier = Modifier.layoutId("base"),
+                    )
+                    SlotBox(
+                        node = node.sub,
+                        path = path + 1,
+                        fontSize = fontSize * 0.65f,
+                        scope = scope,
+                        modifier = Modifier.layoutId("sub"),
+                    )
+                },
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val baseP = measurables.first { it.layoutId == "base" }.measure(loose)
+                val subP = measurables.first { it.layoutId == "sub" }.measure(loose)
+                val baseBl = baseP[FirstBaseline].let { line ->
+                    if (line == AlignmentLine.Unspecified) (baseP.height * 4) / 5 else line
+                }
+                // Subscript sits bottom-right, dropping cleanly below the base's baseline.
+                val subY = (baseBl - (subP.height * 0.35f).toInt()).coerceAtLeast(0)
+                val width = baseP.width + gapPx + subP.width
+                val height = maxOf(baseP.height, subY + subP.height)
+                layout(
+                    width,
+                    height,
+                    alignmentLines = mapOf(FirstBaseline to baseBl),
+                ) {
+                    baseP.place(0, 0)
+                    subP.place(baseP.width + gapPx, subY)
                 }
             }
         }
@@ -408,13 +452,28 @@ private fun MathNodeView(
             }
         }
         is MathNode.Parens -> {
+            // Baseline-align parens with the inner expression + add subtle horizontal breathing
+            // room so superscripts like ln(x^2 - 3) never collide with `(`.
             Row(
-                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true),
             ) {
-                Text("(", color = scope.textColor, fontSize = fontSize, fontFamily = FontFamily.Serif)
-                SlotBox(node.inner, path + 0, fontSize, scope)
-                Text(")", color = scope.textColor, fontSize = fontSize, fontFamily = FontFamily.Serif)
+                Text(
+                    "(",
+                    color = scope.textColor,
+                    fontSize = fontSize,
+                    fontFamily = FontFamily.Serif,
+                    modifier = Modifier.alignByBaseline().padding(end = 1.5.dp),
+                )
+                Box(modifier = Modifier.alignByBaseline()) {
+                    SlotBox(node.inner, path + 0, fontSize, scope)
+                }
+                Text(
+                    ")",
+                    color = scope.textColor,
+                    fontSize = fontSize,
+                    fontFamily = FontFamily.Serif,
+                    modifier = Modifier.alignByBaseline().padding(start = 1.5.dp),
+                )
             }
         }
     }
@@ -710,6 +769,19 @@ fun MathKeyGlyph(
                 MiniHole(color, 12.dp)
             }
         }
+        MathKeyKind.Subscript -> {
+            Row(verticalAlignment = Alignment.Bottom, modifier = modifier) {
+                Text(
+                    text = "x",
+                    color = color,
+                    fontSize = 15.sp,
+                    fontFamily = FontFamily.Serif,
+                    fontStyle = FontStyle.Italic,
+                    modifier = Modifier.padding(bottom = 3.dp, end = 1.dp),
+                )
+                MiniHole(color, 8.dp)
+            }
+        }
         MathKeyKind.NthRoot -> {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
                 MiniHole(color, 8.dp)
@@ -720,7 +792,7 @@ fun MathKeyGlyph(
     }
 }
 
-enum class MathKeyKind { Fraction, Power, Sqrt, NthRoot }
+enum class MathKeyKind { Fraction, Power, Subscript, Sqrt, NthRoot }
 
 @Composable
 private fun inspectModifier(source: String?, scope: MathRenderScope): Modifier {

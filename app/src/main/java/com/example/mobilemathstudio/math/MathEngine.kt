@@ -106,7 +106,11 @@ object MathEngine {
     }
 
     /** Solve a system of equations or 1-variable inequalities (2+). Never throws to UI. */
-    fun solveSystem(equations: List<String>): SolveOutcome {
+    fun solveSystem(
+        equations: List<String>,
+        domain: com.example.mobilemathstudio.settings.NumberDomain =
+            com.example.mobilemathstudio.settings.NumberDomain.Real,
+    ): SolveOutcome {
         val cleaned = equations
             .map { CasSolver.rationalizeDecimalLiterals(it.trim()) }
             .filter { it.isNotEmpty() }
@@ -114,12 +118,20 @@ object MathEngine {
             return SolveOutcome.Error("System needs at least 2 equations", 0, 0)
         }
         return try {
-            InequalityDomainSolver.solveSystemInequalities(cleaned)?.let { return it }
-            SymjaEngine.solveSystem(cleaned)
+            if (domain == com.example.mobilemathstudio.settings.NumberDomain.Real) {
+                InequalityDomainSolver.solveSystemInequalities(cleaned)?.let { return it }
+            }
+            SymjaEngine.solveSystem(
+                cleaned,
+                complex = domain == com.example.mobilemathstudio.settings.NumberDomain.Complex,
+            )
         } catch (_: Throwable) {
             SolveOutcome.Error("Could not solve system", 0, 0)
         }
     }
+
+    fun solveSystemComplex(equations: List<String>): SolveOutcome =
+        solveSystem(equations, com.example.mobilemathstudio.settings.NumberDomain.Complex)
 
     /** Original local recursive-descent path (fallback). */
     fun solveLocal(raw: String): SolveOutcome {
@@ -374,7 +386,16 @@ object MathEngine {
             val c = source[i]
             if (c.isLetter()) {
                 var j = i + 1
-                while (j < source.length && source[j].isLetterOrDigit()) j++
+                while (j < source.length && (source[j].isLetterOrDigit() || source[j] == '_')) {
+                    if (source[j] == '_' && source.getOrNull(j + 1) == '{') {
+                        val close = source.indexOf('}', j + 2)
+                        if (close > j + 2) {
+                            j = close + 1
+                            continue
+                        }
+                    }
+                    j++
+                }
                 val name = source.substring(i, j)
                 val key = name.lowercase()
                 // `I` is the imaginary unit after [SymjaEngine.prepareUserInput], not an unknown.

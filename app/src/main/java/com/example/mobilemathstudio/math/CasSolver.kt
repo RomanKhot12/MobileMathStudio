@@ -226,13 +226,50 @@ object CasSolver {
     }
 
     private fun solveLog(left: String, right: String, variable: String): SolveOutcome? {
-        parseFnSum(left, "ln")?.let { args ->
-            return solveLogSum(args, right, variable, natural = true, left = left)
+        parseFnSum(left, "ln")?.let { leftArgs ->
+            parseFnSum(right, "ln")?.let { rightArgs ->
+                return solveLogEquality(leftArgs, rightArgs, variable, left, right)
+            }
+            return solveLogSum(leftArgs, right, variable, natural = true, left = left)
         }
-        parseFnSum(left, "log")?.let { args ->
-            return solveLogSum(args, right, variable, natural = false, left = left)
+        parseFnSum(left, "log")?.let { leftArgs ->
+            parseFnSum(right, "log")?.let { rightArgs ->
+                return solveLogEquality(leftArgs, rightArgs, variable, left, right)
+            }
+            return solveLogSum(leftArgs, right, variable, natural = false, left = left)
+        }
+        // Symmetric form: `c = ln(A) + ln(B)`
+        parseFnSum(right, "ln")?.let { rightArgs ->
+            return solveLogSum(rightArgs, left, variable, natural = true, left = right)
+        }
+        parseFnSum(right, "log")?.let { rightArgs ->
+            return solveLogSum(rightArgs, left, variable, natural = false, left = right)
         }
         return null
+    }
+
+    /**
+     * Solves `ln(A₁) + … = ln(B₁) + …` (or base-10 `log`) by equating `∏Aᵢ = ∏Bⱼ`
+     * and strictly filtering every candidate root against ODZ (`Aᵢ > 0` and `Bⱼ > 0`).
+     */
+    private fun solveLogEquality(
+        leftArgs: List<String>,
+        rightArgs: List<String>,
+        variable: String,
+        left: String,
+        right: String,
+    ): SolveOutcome {
+        val leftProd = leftArgs.joinToString("*") { "($it)" }
+        val rightProd = rightArgs.joinToString("*") { "($it)" }
+        val allArgs = leftArgs + rightArgs
+        val roots = numericRoots("($leftProd)-($rightProd)", variable).filter { x ->
+            allArgs.all { arg ->
+                val u = safeEval(arg, mapOf(variable to x)) ?: return@all false
+                u > 1e-12
+            } && satisfiesEquation(left, right, variable, x)
+        }
+        return if (roots.isEmpty()) SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+        else solutionsOf(variable, roots)
     }
 
     /** `log(a)+log(b)+…` with balanced parentheses — never a greedy `log(a)+log(b)`. */

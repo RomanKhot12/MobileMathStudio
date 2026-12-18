@@ -622,6 +622,7 @@ class TypeCanvasState {
 
     fun insertFraction() = updateFocusedActive(MathEditor::insertFraction)
     fun insertPower() = updateFocusedActive(MathEditor::insertPower)
+    fun insertSubscript() = updateFocusedActive(MathEditor::insertSubscript)
     fun insertExponent(token: String) = updateFocusedActive { MathEditor.insertExponent(it, token) }
     fun insertSqrt() = updateFocusedActive(MathEditor::insertSqrt)
     fun insertNthRoot() = updateFocusedActive(MathEditor::insertNthRoot)
@@ -1208,7 +1209,8 @@ class TypeCanvasState {
                 updateError(id, "System needs at least 2 equations", 0, 0)
                 return
             }
-            ({ MathEngine.solveSystem(filled) })
+            val domain = numberDomain
+            ({ MathEngine.solveSystem(filled, domain) })
         } else {
             val linear = cell.document.toLinear()
             val complex = numberDomain == NumberDomain.Complex

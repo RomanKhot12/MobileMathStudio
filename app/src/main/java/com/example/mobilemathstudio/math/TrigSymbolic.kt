@@ -20,6 +20,7 @@ object TrigSymbolic {
         classicSinPlusCos(compact)?.let { return it }
         cosDoubleMinusSin(compact)?.let { return it }
         elementary(compact)?.let { return it }
+        quadraticTrig(compact)?.let { return it }
         linearCombo(raw)?.let { return it }
         return null
     }
@@ -234,6 +235,106 @@ object TrigSymbolic {
         )
         known.firstOrNull { abs(turns - it.first) < 1e-6 }?.let { return it.second }
         return CasSolver.formatExact(rad)
+    }
+
+    /**
+     * Solves polynomial equations of degree ≤ 2 in `sin(x)`, `cos(x)`, or `tan(x)`,
+     * including mixed forms such as `2cos^2(x) - sin(x) - 1 = 0` where
+     * `cos^2(x) = 1 - sin^2(x)` yields a quadratic in `sin(x)`.
+     */
+    private fun quadraticTrig(compact: String): SolveOutcome? {
+        val sides = CasSolver.splitTopLevel(compact, '=')
+        if (sides.size != 2) return null
+        val lower = compact.lowercase()
+        if (!lower.contains("sin") && !lower.contains("cos") && !lower.contains("tan")) return null
+        val variable = MathEngine.collectUnknowns(compact).singleOrNull() ?: return null
+        val zero = "(${sides[0]})-(${sides[1]})"
+
+        // Try fitting P(sin(x)) = 0, then P(cos(x)) = 0, then P(tan(x)) = 0.
+        // Using exact trig evaluation on sample angles handles cos^2(x), sin^2(x), cos(2x), etc. automatically!
+        fitTrigQuadratic(zero, variable, "sin")?.let { (a, b, c) ->
+            return solveTrigPolyRoots(variable, "sin", a, b, c)
+        }
+        fitTrigQuadratic(zero, variable, "cos")?.let { (a, b, c) ->
+            return solveTrigPolyRoots(variable, "cos", a, b, c)
+        }
+        fitTrigQuadratic(zero, variable, "tan")?.let { (a, b, c) ->
+            return solveTrigPolyRoots(variable, "tan", a, b, c)
+        }
+        return null
+    }
+
+    private fun fitTrigQuadratic(zero: String, variable: String, basis: String): Triple<Double, Double, Double>? {
+        // Pick angles spanning all 4 quadrants so an unrelated function (like sin vs cos) cannot accidentally match!
+        val angles = listOf(0.15, 0.45, 0.9, 1.35, 2.0, 2.7, -0.4, -1.1, -2.3)
+        val pts = angles.mapNotNull { x ->
+            val y = CasSolver.safeEval(zero, mapOf(variable to x)) ?: return@mapNotNull null
+            val u = when (basis) {
+                "sin" -> kotlin.math.sin(x)
+                "cos" -> kotlin.math.cos(x)
+                else -> kotlin.math.tan(x)
+            }
+            if (!u.isFinite() || abs(u) > 50.0) return@mapNotNull null
+            u to y
+        }
+        if (pts.size < 6) return null
+        // Solve 3x3 linear system for A*u^2 + B*u + C = y using three well-separated u values.
+        val p0 = pts[0]
+        val p1 = pts.firstOrNull { abs(it.first - p0.first) > 0.25 } ?: return null
+        val p2 = pts.firstOrNull {
+            abs(it.first - p0.first) > 0.25 && abs(it.first - p1.first) > 0.25
+        } ?: return null
+        val u0 = p0.first; val y0 = p0.second
+        val u1 = p1.first; val y1 = p1.second
+        val u2 = p2.first; val y2 = p2.second
+        val d01 = u0 - u1; val d02 = u0 - u2; val d12 = u1 - u2
+        val a = y0 / (d01 * d02) - y1 / (d01 * d12) + y2 / (d02 * d12)
+        val b = -(u1 + u2) * y0 / (d01 * d02) + (u0 + u2) * y1 / (d01 * d12) - (u0 + u1) * y2 / (d02 * d12)
+        val c = u1 * u2 * y0 / (d01 * d02) - u0 * u2 * y1 / (d01 * d12) + u0 * u1 * y2 / (d02 * d12)
+        if (!a.isFinite() || !b.isFinite() || !c.isFinite()) return null
+        if (abs(a) < 1e-9 && abs(b) < 1e-9) return null
+        val verified = pts.all { (u, y) -> abs(a * u * u + b * u + c - y) < 1e-5 }
+        return if (verified) Triple(a, b, c) else null
+    }
+
+    private fun solveTrigPolyRoots(
+        variable: String,
+        basis: String,
+        a: Double,
+        b: Double,
+        c: Double,
+    ): SolveOutcome {
+        val uRoots = if (abs(a) < 1e-9) {
+            listOf(-c / b)
+        } else {
+            val disc = b * b - 4.0 * a * c
+            when {
+                disc < -1e-9 -> emptyList()
+                abs(disc) <= 1e-9 -> listOf(-b / (2.0 * a))
+                else -> {
+                    val s = sqrt(disc)
+                    listOf((-b - s) / (2.0 * a), (-b + s) / (2.0 * a))
+                }
+            }
+        }
+        val lines = linkedSetOf<String>()
+        val unit = Linear(1.0, 0.0)
+        for (u in uRoots) {
+            val branch = when (basis) {
+                "sin" -> if (abs(u) <= 1.0 + EPS) sinEq(variable, unit, u) else null
+                "cos" -> if (abs(u) <= 1.0 + EPS) cosEq(variable, unit, u) else null
+                else -> tanEq(variable, unit, u)
+            }
+            if (branch is SolveOutcome.Solutions) {
+                lines += branch.exactLines
+            }
+        }
+        if (lines.isEmpty()) return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+        return SolveOutcome.Solutions(
+            exactLines = lines.toList(),
+            decimalLines = null,
+            latex = lines.joinToString(" \\lor "),
+        )
     }
 
     private fun families(variable: String, bodies: List<String>, indexVar: String = "k"): SolveOutcome {

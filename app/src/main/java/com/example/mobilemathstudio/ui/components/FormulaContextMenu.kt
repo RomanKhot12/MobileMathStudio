@@ -72,7 +72,7 @@ fun SelectionActionBar(
     val bg = if (dark) Color(0xF01C1C1E) else WinLightCardTop.copy(alpha = 0.97f)
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (dark) WinTextPrimary else WinLightTextPrimary
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
             .background(bg, shape)
@@ -124,7 +124,7 @@ fun FormulaContextMenu(
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (dark) WinTextPrimary else WinLightTextPrimary
     val danger = if (dark) WinDanger else WinLightDanger
-    val menuShape = RoundedCornerShape(12.dp)
+    val menuShape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
             .background(bg, menuShape)
@@ -215,7 +215,7 @@ fun SystemContextMenu(
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (dark) WinTextPrimary else WinLightTextPrimary
     val danger = if (dark) WinDanger else WinLightDanger
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
             .background(bg, shape)

@@ -65,8 +65,16 @@ fun LatexImportDialog(
     val previewShape = RoundedCornerShape(if (pixel) 16.dp else 10.dp)
 
     var text by remember { mutableStateOf(clipboardLatex(context).orEmpty()) }
-    val preview = remember(text) {
-        runCatching { LatexImporter.import(text) }.getOrNull()
+    var preview by remember { mutableStateOf<LatexImporter.Imported?>(null) }
+    androidx.compose.runtime.LaunchedEffect(text) {
+        if (text.isBlank()) {
+            preview = null
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(90)
+        preview = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { LatexImporter.import(text) }.getOrNull()
+        }
     }
 
     AlertDialog(
