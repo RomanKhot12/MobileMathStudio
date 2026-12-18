@@ -1142,7 +1142,7 @@ private fun CanvasCellCard(
             )
         } else {
             val glassCorner by animateDpAsState(
-                targetValue = if (focused || menuOpen || cell.selected || cell.systemMenuOpen || armed || graphHot) 16.dp else 24.dp,
+                targetValue = if (focused || menuOpen || cell.selected || cell.systemMenuOpen || armed || graphHot) 20.dp else 28.dp,
                 animationSpec = PixelMotion.spatial(LocalAnimationsEnabled.current),
                 label = "glass-card-corner",
             )
@@ -1510,7 +1510,7 @@ private fun ResultRow(
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(if (pixel) 20.dp else 18.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(plate)
                 .then(if (cell.canToggleExactDecimal) Modifier.clickable(onClick = onToggle) else Modifier)
                 .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1556,9 +1556,9 @@ private fun ResultRow(
         if (cell.canToggleExactDecimal) {
             val animations = LocalAnimationsEnabled.current
             val toggleCorner by animateDpAsState(
-                targetValue = if (pixel && cell.showDecimal) 12.dp else if (pixel) 20.dp else 16.dp,
+                targetValue = if (cell.showDecimal) 12.dp else 20.dp,
                 animationSpec = PixelMotion.fastSpatial(animations),
-                label = "pixel-approx-corner",
+                label = "approx-corner",
             )
             val toggleBg by animateColorAsState(
                 targetValue = when {

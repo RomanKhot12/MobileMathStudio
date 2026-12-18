@@ -146,6 +146,17 @@ class CompiledExpression private constructor(private val root: Node) {
         }
     }
 
+    private class LogBase(val base: Node, val arg: Node) : Node() {
+        override fun eval(v: Map<String, Double>, strict: Boolean): Double {
+            val b = base.eval(v, strict)
+            val x = arg.eval(v, strict)
+            if (b <= 0.0 || abs(b - 1.0) < 1e-12 || x <= 0.0) {
+                return fail(strict, "Logarithm domain error")
+            }
+            return ln(x) / ln(b)
+        }
+    }
+
     private class Func(val fn: Int, val arg: Node) : Node() {
         override fun eval(v: Map<String, Double>, strict: Boolean): Double {
             val x = arg.eval(v, strict)
@@ -321,6 +332,29 @@ class CompiledExpression private constructor(private val root: Node) {
             val name = input.substring(start, pos)
             val key = name.lowercase()
             skipWs()
+            // Support base-b logarithm notation: log_2(x + 1), log_{10}(x), log_e(x).
+            if (key == "log" && peek() == '_') {
+                pos++
+                val baseNode = if (peek() == '{') {
+                    pos++
+                    val inner = parseExpression()
+                    skipWs()
+                    if (peek() != '}') throw ParseException("Unclosed '{'", start)
+                    pos++
+                    inner
+                } else {
+                    parsePostfix()
+                }
+                skipWs()
+                if (peek() == '(') {
+                    pos++
+                    val argNode = parseExpression()
+                    skipWs()
+                    if (peek() != ')') throw ParseException("Unclosed log call", start)
+                    pos++
+                    return fold(LogBase(baseNode, argNode))
+                }
+            }
             // Support standard mathematical power-before-argument notation: sin^2(x), cos^3(2x), ln^2(x).
             if (key in FUNCTION_IDS && peek() == '^') {
                 val savedPos = pos
@@ -380,6 +414,7 @@ class CompiledExpression private constructor(private val root: Node) {
                 is Percent -> node.a.constant
                 is Factorial -> node.a.constant
                 is Func -> node.arg.constant
+                is LogBase -> node.base.constant && node.arg.constant
                 else -> false
             }
             if (!children) return node

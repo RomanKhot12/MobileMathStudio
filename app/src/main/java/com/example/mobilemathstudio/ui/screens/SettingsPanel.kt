@@ -115,10 +115,7 @@ fun SettingsPanel(
             .fillMaxHeight()
             .width(320.dp)
             .background(surface)
-            .then(
-                if (pixel) Modifier.clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
-                else Modifier,
-            )
+            .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -327,7 +324,7 @@ private fun KeyboardPageKeysRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (pixel) 18.dp else 10.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(bg)
             .clickable { onToggle(!enabled) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -381,7 +378,7 @@ private fun ExperimentalMathCadRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (pixel) 24.dp else 10.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(bg)
             .clickable { onToggle(!enabled) }
             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -498,7 +495,7 @@ private fun <T> ChipRow(
                     else -> WinLightTextSecondary
                 },
                 modifier = Modifier
-                    .clip(RoundedCornerShape(if (pixel) 18.dp else 8.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(
                         if (active && pixel) scheme.primary
                         else if (active) scheme.primary.copy(alpha = 0.88f)
@@ -659,7 +656,7 @@ private fun DecimalPrecisionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (pixel) 18.dp else 8.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(chipBg)
             .clickable { precisionMenuOpen = true }
             .padding(horizontal = 12.dp, vertical = 10.dp),

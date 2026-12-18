@@ -698,7 +698,8 @@ private fun ExportGraphCard(
     cellsById: Map<String, InputCell>,
 ) {
     val traces = remember(cell.graph, cellsById) { resolveExportGraphTraces(cell, cellsById) }
-    val (seriesLabels, seriesColors) = remember(traces) { expandGraphSeries(traces) }
+    val groupedExpressions = remember(traces) { traces.map { it.label }.filter { it.isNotBlank() } }
+    val (_, seriesColors) = remember(traces) { expandGraphSeries(traces) }
     val viewport = cell.graph?.viewport ?: GraphViewport()
 
     Column(
@@ -723,10 +724,11 @@ private fun ExportGraphCard(
                 .border(1.dp, GraphLinkYellow.copy(alpha = 0.65f), RoundedCornerShape(10.dp)),
         ) {
             GraphPlotCanvas(
-                expressions = seriesLabels,
+                expressions = groupedExpressions,
                 colors = seriesColors,
                 viewport = viewport,
                 dark = false,
+                immediateSample = true,
             )
         }
         if (traces.isNotEmpty()) {

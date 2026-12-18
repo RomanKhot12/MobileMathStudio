@@ -111,6 +111,8 @@ fun GraphPlotCanvas(
     modifier: Modifier = Modifier,
     /** Material You grid and ink. Null keeps the original canvas. */
     pixelChrome: com.example.mobilemathstudio.ui.theme.PixelGraphChrome? = null,
+    /** When true (PDF/image export), sample synchronously on frame 1 so capture never gets an empty grid. */
+    immediateSample: Boolean = false,
 ) {
     val density = LocalDensity.current
     val labelPx = with(density) { 10.dp.toPx() }
@@ -190,9 +192,19 @@ fun GraphPlotCanvas(
         ?: if (dark) Color.White.copy(alpha = 0.72f) else Color.Black.copy(alpha = 0.72f)
     val bg = pixelChrome?.background ?: if (dark) Color(0xFF121212) else Color(0xFFF7F7F7)
     val axisWidth = if (pixelChrome != null) 2.8f else 2f
+    val immediate = remember(immediateSample, expressions, viewport) {
+        if (!immediateSample) null
+        else {
+            val win = viewport.padded(0.05)
+            val s = CrashGuard.run(emptyList<GraphSeries>()) {
+                FunctionGraph.sampleIn(expressions, win, FINE_STEPS, adaptive = true)
+            }
+            SampledGraph(expressions, win, viewport.xSpan, viewport.ySpan, s, detailed = true)
+        }
+    }
     // Drop a sample that belongs to another formula, or to a camera the points no longer cover.
     // Otherwise a zoom-out keeps painting the previous, smaller window and the curve stops mid-screen.
-    val current = sampled?.takeIf { it.expressions == expressions && it.contains(viewport) }
+    val current = immediate ?: sampled?.takeIf { it.expressions == expressions && it.contains(viewport) }
 
     Canvas(
         modifier = modifier

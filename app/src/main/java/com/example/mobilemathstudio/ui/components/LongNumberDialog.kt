@@ -175,7 +175,7 @@ fun LongNumberDialog(
                             Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp)
-                                .clip(RoundedCornerShape(if (pixel) 28.dp else 18.dp))
+                                .clip(RoundedCornerShape(28.dp))
                                 .background(surface)
                         },
                     )
@@ -254,7 +254,7 @@ fun LongNumberDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (fullscreen) Modifier.weight(1f, fill = true) else Modifier)
-                        .clip(RoundedCornerShape(if (pixel) 20.dp else 10.dp))
+                        .clip(RoundedCornerShape(20.dp))
                         .background(
                             if (pixel) scheme.surfaceContainerLow
                             else accent.copy(alpha = if (dark) 0.12f else 0.08f),

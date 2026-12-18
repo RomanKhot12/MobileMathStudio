@@ -189,7 +189,7 @@ fun CanvasImageContent(
         failed = loaded == null
     }
 
-    val shape = RoundedCornerShape(if (pixel) 22.dp else 10.dp)
+    val shape = RoundedCornerShape(22.dp)
     val handleBg = if (pixel) scheme.primary else accent
     val handleInk = if (pixel) scheme.onPrimary else Color.White
     val handleShape = if (pixel) pixelCookie6Shape() else CircleShape
@@ -300,7 +300,7 @@ fun ImageContextMenu(
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (dark) WinTextPrimary else WinLightTextPrimary
     val danger = if (dark) WinDanger else WinLightDanger
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
     Row(
         modifier = modifier
             .background(bg, shape)

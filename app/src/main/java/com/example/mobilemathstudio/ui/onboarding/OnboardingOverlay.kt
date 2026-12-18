@@ -106,7 +106,7 @@ fun OnboardingOverlay(
                 .fillMaxWidth()
                 .background(
                     cardBg,
-                    RoundedCornerShape(if (pixel) 28.dp else 16.dp),
+                    RoundedCornerShape(28.dp),
                 )
                 .padding(if (pixel) 24.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

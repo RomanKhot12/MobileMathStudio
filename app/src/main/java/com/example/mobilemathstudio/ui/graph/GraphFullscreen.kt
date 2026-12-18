@@ -107,29 +107,41 @@ fun GraphContextMenu(
     val border = if (dark) Color.White.copy(alpha = 0.12f) else WinLightTextPrimary.copy(alpha = 0.14f)
     val tint = if (dark) WinTextPrimary else WinLightTextPrimary
     val danger = if (dark) WinDanger else WinLightDanger
-    val shape = RoundedCornerShape(12.dp)
-    Column(
+    val shape = RoundedCornerShape(28.dp)
+    Row(
         modifier = modifier
-            .widthIn(min = 220.dp)
-            .clip(shape)
-            .background(bg)
+            .background(bg, shape)
             .border(1.dp, border, shape)
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        GraphMenuRow(
-            Icons.Outlined.Fullscreen,
-            stringResource(R.string.graph_fullscreen),
-            tint,
-            onFullscreen,
-            false,
-        )
-        GraphMenuRow(
-            Icons.Outlined.Delete,
-            stringResource(R.string.graph_delete_action),
-            danger,
-            onDelete,
-            false,
-        )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .pressableScale(onClick = onFullscreen),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Fullscreen,
+                contentDescription = stringResource(R.string.graph_fullscreen),
+                tint = tint,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .pressableScale(onClick = onDelete),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Delete,
+                contentDescription = stringResource(R.string.graph_delete_action),
+                tint = danger,
+                modifier = Modifier.size(19.dp),
+            )
+        }
     }
 }
 

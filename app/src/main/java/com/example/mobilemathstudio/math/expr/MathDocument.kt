@@ -52,13 +52,19 @@ data class MathDocument(
     }
 }
 
+private val LINEAR_FN_BASES = setOf(
+    "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan",
+    "asin", "acos", "atan", "sinh", "cosh", "tanh", "ln", "log",
+)
+
 fun linearize(node: MathNode): String = when (node) {
     is MathNode.Hole -> ""
     is MathNode.Text -> node.value
     is MathNode.Row -> node.children.joinToString("") { linearize(it) }
     is MathNode.Fraction -> "(${linearize(node.num)})/(${linearize(node.den)})"
     is MathNode.Power -> {
-        val b = linearize(node.base).let { if (it.length <= 1) it else "($it)" }
+        val rawBase = linearize(node.base)
+        val b = if (rawBase.length <= 1 || rawBase.lowercase() in LINEAR_FN_BASES) rawBase else "($rawBase)"
         val e = linearize(node.exp)
         "$b^($e)"
     }

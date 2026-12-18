@@ -68,10 +68,43 @@ object SymjaEngine {
     private val SUBSCRIPT_BRACE = Regex("""([A-Za-z])_\{([A-Za-z0-9]+)\}""")
     private val SUBSCRIPT_PLAIN = Regex("""([A-Za-z])_([A-Za-z0-9]+)""")
     private val SUBSCRIPT_ENCODED = Regex("""([A-Za-z])qsubq([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
+    private val BASE_LOG_BRACE = Regex("""(?i)\blog_\{([^}]+)\}\(""")
+    private val BASE_LOG_PLAIN = Regex("""(?i)\blog_([A-Za-z0-9.]+)\(""")
+
+    private fun normalizeUnicodeSubscripts(raw: String): String {
+        val map = mapOf(
+            '₀' to '0', '₁' to '1', '₂' to '2', '₃' to '3', '₄' to '4',
+            '₅' to '5', '₆' to '6', '₇' to '7', '₈' to '8', '₉' to '9',
+        )
+        if (raw.none { it in map }) return raw
+        val sb = StringBuilder(raw.length + 4)
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            if (c in map) {
+                sb.append('_')
+                while (i < raw.length && raw[i] in map) {
+                    sb.append(map.getValue(raw[i]))
+                    i++
+                }
+            } else {
+                sb.append(c)
+                i++
+            }
+        }
+        return sb.toString()
+    }
+
+    /** Rewrites `log_2(expr)` / `log_{b}(expr)` into Symja `Log(base, expr)` before subscript encoding. */
+    fun rewriteBaseLogs(raw: String): String {
+        val step1 = BASE_LOG_BRACE.replace(raw) { "Log(${it.groupValues[1]}," }
+        return BASE_LOG_PLAIN.replace(step1) { "Log(${it.groupValues[1]}," }
+    }
 
     /** Encodes `z_1` / `z_{12}` as `zqsubq1` / `zqsubq12` because `_` is Blank[] in Symja. */
     fun encodeSubscripts(raw: String): String {
-        val step1 = SUBSCRIPT_BRACE.replace(raw) { "${it.groupValues[1]}qsubq${it.groupValues[2]}" }
+        val normalized = rewriteBaseLogs(normalizeUnicodeSubscripts(raw))
+        val step1 = SUBSCRIPT_BRACE.replace(normalized) { "${it.groupValues[1]}qsubq${it.groupValues[2]}" }
         return SUBSCRIPT_PLAIN.replace(step1) { "${it.groupValues[1]}qsubq${it.groupValues[2]}" }
     }
 
@@ -84,7 +117,9 @@ object SymjaEngine {
             val e = eval()
             val preparedEqs = equations.map { eq ->
                 val encoded = encodeSubscripts(eq)
-                val withI = if (complex) prepareUserInput(encoded) else encoded
+                // Always recognize explicit imaginary unit `i` when other variables exist so
+                // `(1+i)z_1 + 2z_2 = 3-i` never treats `i` as a third unknown variable.
+                val withI = prepareUserInput(encoded)
                 CasSolver.rationalizeDecimalLiterals(withI)
             }
             val symjaEqs = preparedEqs.map { eq -> toSymjaInput(eq) }
@@ -116,6 +151,13 @@ object SymjaEngine {
                     continue
                 }
                 // One variable per line: "x = 2" above "y = 3", never comma-joined.
+                val varNames = set.map { it.first.lowercase() }.toSet()
+                // Reject incomplete/self-referential rules like `z_1 = 1 + 3i - i*z_1`.
+                if (set.any { (name, value) ->
+                        val rhsText = value.toString().lowercase()
+                        Regex("""(?<![a-z0-9])${Regex.escape(name.lowercase())}(?![a-z0-9])""").containsMatchIn(rhsText)
+                    }
+                ) continue
                 val exact = set.map { (name, value) ->
                     val printed = if (complex) algebraicForm(value) else shownRoot(value)
                     "${decodeSubscripts(name)} = ${decodeSubscripts(printed)}"
@@ -648,7 +690,30 @@ object SymjaEngine {
         // C(1) → k
         s = s.replace(Regex("""C\((\d+)\)"""), "k")
             .replace(Regex("""C\[(\d+)]"""), "k")
+        // Clean raw Symja ConditionalExpression(body, Element(k, Integers)) → `body, k ∈ ℤ`
+        s = formatConditionalExpression(s)
         return s
+    }
+
+    private fun formatConditionalExpression(raw: String): String {
+        val m = Regex("""^ConditionalExpression[\[(](.+),\s*(.+)[)\]]$""").matchEntire(raw.trim())
+            ?: return raw
+        var body = m.groupValues[1].trim()
+        val cond = m.groupValues[2].trim()
+        // Tidy multiplication stars: `2*π*k` / `2*k*π` → `2πk`, `π*k` → `πk`, `2*π` → `2π`
+        body = body
+            .replace(Regex("""(\d+)\*k\*π"""), "$1πk")
+            .replace(Regex("""(\d+)\*π\*k"""), "$1πk")
+            .replace(Regex("""(\d+)\*π"""), "$1π")
+            .replace("π*k", "πk")
+            .replace("k*π", "πk")
+            .replace(Regex("""(\d+)\*([A-Za-zπ])"""), "$1$2")
+        val suffix = if (cond.contains("Integers", ignoreCase = true) || cond.contains("ℤ")) {
+            ", k ∈ ℤ"
+        } else {
+            ""
+        }
+        return "$body$suffix"
     }
 
     private fun formatDecimal(expr: IExpr): String {
@@ -690,9 +755,9 @@ object SymjaEngine {
         return s
     }
 
-    /** Rewrites `sin^2(x)` → `(sin(x))^2` so Symja parses function powers cleanly. */
+    /** Rewrites `sin^2(x)` and `sin^(2)(x)` → `(sin(x))^2` so Symja parses function powers cleanly. */
     private fun rewriteTrigPowers(input: String): String {
-        val pattern = Regex("""(?i)\b(sin|cos|tan|cot|ln|log)\^([+-]?\d+(?:\.\d+)?)\(""")
+        val pattern = Regex("""(?i)\b(sin|cos|tan|cot|ln|log)\^\(?([+-]?\d+(?:\.\d+)?)\)?\(""")
         var s = input
         while (true) {
             val m = pattern.find(s) ?: return s

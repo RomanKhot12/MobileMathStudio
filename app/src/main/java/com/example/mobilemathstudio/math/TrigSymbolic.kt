@@ -19,7 +19,9 @@ object TrigSymbolic {
         identityPythagoras(compact)?.let { return it }
         classicSinPlusCos(compact)?.let { return it }
         cosDoubleMinusSin(compact)?.let { return it }
+        sinDoubleFactored(compact)?.let { return it }
         elementary(compact)?.let { return it }
+        linearSinCos(compact)?.let { return it }
         quadraticTrig(compact)?.let { return it }
         linearCombo(raw)?.let { return it }
         return null
@@ -235,6 +237,132 @@ object TrigSymbolic {
         )
         known.firstOrNull { abs(turns - it.first) < 1e-6 }?.let { return it.second }
         return CasSolver.formatExact(rad)
+    }
+
+    /**
+     * Exact factored solver for `sin(2x) = k·cos(x)` (`cos(x)·(2sin(x) - k) = 0`)
+     * and `sin(2x) = k·sin(x)` (`sin(x)·(2cos(x) - k) = 0`).
+     */
+    private fun sinDoubleFactored(compact: String): SolveOutcome? {
+        val sides = CasSolver.splitTopLevel(compact, '=')
+        if (sides.size != 2) return null
+        val lower = compact.lowercase()
+        if (!lower.contains("sin") || !lower.contains("cos")) return null
+        val variable = MathEngine.collectUnknowns(compact).singleOrNull() ?: return null
+        val zero = "(${sides[0]})-(${sides[1]})"
+        val samples = listOf(0.2, 0.55, 1.1, 1.9, 2.5, -0.45, -1.3)
+        // Check if zero(x) == A*sin(2x) + B*cos(x) (i.e. cos(x) * (2A*sin(x) + B) = 0)
+        val vals = samples.mapNotNull { x ->
+            val y = CasSolver.safeEval(zero, mapOf(variable to x)) ?: return@mapNotNull null
+            Triple(kotlin.math.sin(2.0 * x), kotlin.math.cos(x), y)
+        }
+        if (vals.size >= 5) {
+            val (s0, c0, y0) = vals[0]
+            val (s1, c1, y1) = vals[1]
+            val det = s0 * c1 - s1 * c0
+            if (abs(det) > 1e-6) {
+                val a = (y0 * c1 - y1 * c0) / det
+                val b = (s0 * y1 - s1 * y0) / det
+                if (abs(a) > 1e-6 && vals.all { (s, c, y) -> abs(a * s + b * c - y) < 1e-5 }) {
+                    val lines = linkedSetOf<String>()
+                    // cos(x) = 0 → x = π/2 + πk
+                    lines += "$variable = π/2 + πk, k ∈ ℤ"
+                    val sinTarget = -b / (2.0 * a)
+                    if (abs(sinTarget) <= 1.0 + EPS) {
+                        val branch = sinEq(variable, Linear(1.0, 0.0), sinTarget)
+                        if (branch is SolveOutcome.Solutions) lines += branch.exactLines
+                    }
+                    return SolveOutcome.Solutions(
+                        exactLines = lines.toList(),
+                        decimalLines = null,
+                        latex = lines.joinToString(" \\lor "),
+                    )
+                }
+            }
+        }
+        // Check if zero(x) == A*sin(2x) + B*sin(x) (i.e. sin(x) * (2A*cos(x) + B) = 0)
+        val sinVals = samples.mapNotNull { x ->
+            val y = CasSolver.safeEval(zero, mapOf(variable to x)) ?: return@mapNotNull null
+            Triple(kotlin.math.sin(2.0 * x), kotlin.math.sin(x), y)
+        }
+        if (sinVals.size >= 5) {
+            val (s0, c0, y0) = sinVals[0]
+            val (s1, c1, y1) = sinVals[1]
+            val det = s0 * c1 - s1 * c0
+            if (abs(det) > 1e-6) {
+                val a = (y0 * c1 - y1 * c0) / det
+                val b = (s0 * y1 - s1 * y0) / det
+                if (abs(a) > 1e-6 && sinVals.all { (s, c, y) -> abs(a * s + b * c - y) < 1e-5 }) {
+                    val lines = linkedSetOf<String>()
+                    lines += "$variable = πk, k ∈ ℤ"
+                    val cosTarget = -b / (2.0 * a)
+                    if (abs(cosTarget) <= 1.0 + EPS) {
+                        val branch = cosEq(variable, Linear(1.0, 0.0), cosTarget)
+                        if (branch is SolveOutcome.Solutions) lines += branch.exactLines
+                    }
+                    return SolveOutcome.Solutions(
+                        exactLines = lines.toList(),
+                        decimalLines = null,
+                        latex = lines.joinToString(" \\lor "),
+                    )
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Exact auxiliary-angle solver for any `a·sin(x) + b·cos(x) = c` (including `sin(x) + cos(x) = 1`
+     * and `sin(x) + cos(x) - 1 = 0`). Never drops the constant term `c`.
+     */
+    private fun linearSinCos(compact: String): SolveOutcome? {
+        val sides = CasSolver.splitTopLevel(compact, '=')
+        if (sides.size != 2) return null
+        val lower = compact.lowercase()
+        if (!lower.contains("sin") || !lower.contains("cos")) return null
+        val variable = MathEngine.collectUnknowns(compact).singleOrNull() ?: return null
+        val zero = "(${sides[0]})-(${sides[1]})"
+        // Fit zero(x) = a*sin(x) + b*cos(x) + d using exact cardinal points:
+        // x = 0 -> b + d; x = π/2 -> a + d; x = π -> -b + d; x = -π/2 -> -a + d
+        val y0 = CasSolver.safeEval(zero, mapOf(variable to 0.0)) ?: return null
+        val yPi2 = CasSolver.safeEval(zero, mapOf(variable to PI / 2.0)) ?: return null
+        val yPi = CasSolver.safeEval(zero, mapOf(variable to PI)) ?: return null
+        val yNegPi2 = CasSolver.safeEval(zero, mapOf(variable to -PI / 2.0)) ?: return null
+        val d = (y0 + yPi) / 2.0
+        val b = (y0 - yPi) / 2.0
+        val a = (yPi2 - yNegPi2) / 2.0
+        if (abs(a) < 1e-6 || abs(b) < 1e-6) return null
+        val verify = listOf(0.3, 0.85, 1.9, -0.6, -2.1, PI / 4.0)
+        val fits = verify.all { x ->
+            val y = CasSolver.safeEval(zero, mapOf(variable to x)) ?: return@all false
+            abs(a * kotlin.math.sin(x) + b * kotlin.math.cos(x) + d - y) < 1e-5
+        }
+        if (!fits) return null
+        // a*sin(x) + b*cos(x) = c where c = -d
+        val c = -d
+        val r = sqrt(a * a + b * b)
+        if (abs(c) > r + 1e-9) return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+        val phi = kotlin.math.atan2(b, a)
+        val alpha = asin((c / r).coerceIn(-1.0, 1.0))
+        val rawRoots = if (abs(abs(c / r) - 1.0) <= 1e-9) {
+            listOf(alpha - phi)
+        } else {
+            listOf(alpha - phi, PI - alpha - phi)
+        }
+        val normalized = rawRoots.map { normalizeAngle(it) }.distinctBy { kotlin.math.round(it * 1e6) }
+        val bodies = normalized.map { ang ->
+            val name = prettyAngle(ang)
+            if (name == "0") "2πk" else "$name + 2πk"
+        }
+        return families(variable, bodies)
+    }
+
+    private fun normalizeAngle(rad: Double): Double {
+        var x = rad % (2.0 * PI)
+        if (x > PI + 1e-9) x -= 2.0 * PI
+        if (x <= -PI + 1e-9) x += 2.0 * PI
+        if (abs(x) < 1e-9) x = 0.0
+        return x
     }
 
     /**

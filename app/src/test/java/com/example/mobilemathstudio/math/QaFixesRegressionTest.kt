@@ -56,6 +56,78 @@ class QaFixesRegressionTest {
     }
 
     @Test
+    fun latexImportedComplexSystemWithZ1Z2SolvesExactly() {
+        val imported = LatexImporter.import(
+            "\\begin{cases} (1 + i)z_1 + 2z_2 = 3 - i \\\\ iz_1 - (1 - i)z_2 = 5i \\end{cases}",
+        )
+        val eqs = imported.documents.map { it.toLinear() }
+        val outcome = MathEngine.solveSystem(eqs, domain = NumberDomain.Complex)
+        assertTrue("eqs=$eqs → $outcome", outcome is SolveOutcome.Solutions)
+        val lines = (outcome as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") }
+        assertTrue("eqs=$eqs → expected z_1=2+i in $lines", lines.any { it == "z_1=2+i" })
+        assertTrue("eqs=$eqs → expected z_2=1-2i in $lines", lines.any { it == "z_2=1-2i" })
+    }
+
+    @Test
+    fun logBaseAndLatexLogsSolveWithOdz() {
+        val log2Latex = LatexImporter.importOne("\\log_2(x + 1) + \\log_2(x - 1) = 3").toLinear()
+        val rLog2 = MathEngine.solve(log2Latex)
+        assertTrue("log2Latex=$log2Latex → $rLog2", rLog2 is SolveOutcome.Solutions)
+        assertEquals(listOf("x=3"), (rLog2 as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") })
+
+        val lnEqLatex = LatexImporter.importOne("\\ln(x^2 - 3) = \\ln(2x)").toLinear()
+        val rLnEq = MathEngine.solve(lnEqLatex)
+        assertTrue("lnEqLatex=$lnEqLatex → $rLnEq", rLnEq is SolveOutcome.Solutions)
+        assertEquals(listOf("x=3"), (rLnEq as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") })
+
+        val lnSumLatex = LatexImporter.importOne("\\ln(x) + \\ln(x - 2) = \\ln(3)").toLinear()
+        val rLnSum = MathEngine.solve(lnSumLatex)
+        assertTrue("lnSumLatex=$lnSumLatex → $rLnSum", rLnSum is SolveOutcome.Solutions)
+        assertEquals(listOf("x=3"), (rLnSum as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") })
+    }
+
+    @Test
+    fun latexTrigEquationsSolveCleanlyWithoutConditionalExpression() {
+        val sinPlusCos = LatexImporter.importOne("\\sin(x) + \\cos(x) = 1").toLinear()
+        val r1 = MathEngine.solve(sinPlusCos)
+        assertTrue("sinPlusCos=$sinPlusCos → $r1", r1 is SolveOutcome.Solutions)
+        val t1 = (r1 as SolveOutcome.Solutions).exactLines.joinToString("\n")
+        assertTrue("sinPlusCos=$sinPlusCos → $t1", t1.contains("2πk") && t1.contains("π/2"))
+        assertFalse("Must not leak ConditionalExpression: $t1", t1.contains("ConditionalExpression"))
+        assertFalse("Must not leak raw *: $t1", t1.contains("*"))
+
+        val cos2Sin = LatexImporter.importOne("2\\cos^2(x) - \\sin(x) - 1 = 0").toLinear()
+        val r2 = MathEngine.solve(cos2Sin)
+        assertTrue("cos2Sin=$cos2Sin → $r2", r2 is SolveOutcome.Solutions)
+        val t2 = (r2 as SolveOutcome.Solutions).exactLines.joinToString("\n")
+        assertTrue("cos2Sin=$cos2Sin → $t2", t2.contains("-π/2 + 2πk") && t2.contains("π/6 + 2πk") && t2.contains("5π/6 + 2πk"))
+
+        val sin2xCos = LatexImporter.importOne("\\sin(2x) = \\cos(x)").toLinear()
+        val r3 = MathEngine.solve(sin2xCos)
+        assertTrue("sin2xCos=$sin2xCos → $r3", r3 is SolveOutcome.Solutions)
+        val t3 = (r3 as SolveOutcome.Solutions).exactLines.joinToString("\n")
+        assertFalse("Must not leak ConditionalExpression: $t3", t3.contains("ConditionalExpression"))
+        assertFalse("Must not leak raw *: $t3", t3.contains("*"))
+        assertTrue("Expected π/6 and π/2 in:\n$t3", t3.contains("π/6") && t3.contains("π/2"))
+    }
+
+    @Test
+    fun astroidParametricAndExportGraphSampleSmoothly() {
+        val astroid = LatexImporter.import(
+            "\\begin{cases} x(t) = 4\\cos^3(t) \\\\ y(t) = 4\\sin^3(t) \\end{cases}",
+        )
+        val eqs = astroid.documents.map { it.toLinear() }
+        val series = FunctionGraph.sample(listOf(eqs.joinToString("\n")), -5.0, 5.0, 360, -5.0, 5.0)
+        assertEquals("eqs=$eqs → series=$series", 1, series.size)
+        assertTrue("Astroid should sample > 500 points", series.single().points.count { it.finite } > 500)
+
+        // Also works even when passed as separate flattened lines (defensive PDF export path)
+        val flatLissajous = FunctionGraph.sample(listOf("x(t) = sin(3t)", "y(t) = sin(4t)"), -2.0, 2.0, 360, -2.0, 2.0)
+        assertEquals(1, flatLissajous.size)
+        assertTrue(flatLissajous.single().points.count { it.finite } > 500)
+    }
+
+    @Test
     fun mixedQuadraticTrigEquationFindsAllPeriodicFamilies() {
         val outcome = MathEngine.solve("2cos^2(x) - sin(x) - 1 = 0")
         assertTrue("Expected Solutions, got $outcome", outcome is SolveOutcome.Solutions)

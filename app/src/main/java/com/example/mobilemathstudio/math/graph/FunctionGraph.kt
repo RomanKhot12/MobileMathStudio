@@ -69,6 +69,7 @@ object FunctionGraph {
         val series = ArrayList<GraphSeries>()
         val looseXConsts = ArrayList<Pair<Int, Atom.XConst>>()
         val looseYConsts = ArrayList<Pair<Int, Atom.YConst>>()
+        val looseParamLines = ArrayList<IndexedLine>()
 
         for (group in groups) {
             val equationLines = ArrayList<IndexedLine>()
@@ -109,6 +110,10 @@ object FunctionGraph {
                     }
                     for (eqLine in equationLines) {
                         if (eqLine.index in consumed) continue
+                        if (looksLikeLooseParametric(eqLine.raw)) {
+                            looseParamLines += eqLine
+                            continue
+                        }
                         when (val atom = classifyAtom(eqLine.raw)) {
                             is Atom.Point -> series += pointSeries(atom.label, atom.x, atom.y, eqLine.index)
                             is Atom.XConst -> looseXConsts += eqLine.index to atom
@@ -117,6 +122,13 @@ object FunctionGraph {
                         }
                     }
                 }
+            }
+        }
+
+        if (looseParamLines.size >= 2) {
+            val consumed = HashSet<Int>()
+            for (pair in extractParametricPairs(looseParamLines, consumed)) {
+                series += sampleParametric(pair.xExpr, pair.yExpr, pair.label, window, steps, pair.sourceIndex)
             }
         }
 
@@ -153,6 +165,15 @@ object FunctionGraph {
 
     private val PARAM_X = Regex("""^x(?:\(t\))?=(.+)$""", RegexOption.IGNORE_CASE)
     private val PARAM_Y = Regex("""^y(?:\(t\))?=(.+)$""", RegexOption.IGNORE_CASE)
+
+    private fun looksLikeLooseParametric(raw: String): Boolean {
+        val compact = MathEngine.normalizeForCheck(raw)
+        val rhs = PARAM_X.matchEntire(compact)?.groupValues?.get(1)
+            ?: PARAM_Y.matchEntire(compact)?.groupValues?.get(1)
+            ?: return false
+        val vars = MathEngine.collectUnknowns(rhs).map { it.lowercase() }.toSet()
+        return "t" in vars && vars.all { it == "t" }
+    }
 
     /**
      * Recognizes parametric pairs `x(t) = f(t)`, `y(t) = g(t)` (or `x = f(t)`, `y = g(t)`)

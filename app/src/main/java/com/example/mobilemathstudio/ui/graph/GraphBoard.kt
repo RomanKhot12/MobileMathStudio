@@ -113,7 +113,7 @@ fun GraphBoard(
             color = primary,
         )
         val plotBorder = if (dark) GraphLinkYellow.copy(alpha = 0.55f) else WinLightGraphAccent.copy(alpha = 0.45f)
-        val plotShape = if (pixel) RoundedCornerShape(26.dp) else RoundedCornerShape(10.dp)
+        val plotShape = RoundedCornerShape(26.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -206,7 +206,7 @@ private fun FunctionChip(
     } else {
         trace.color.copy(alpha = if (dark) 0.16f else 0.11f)
     }
-    val chipShape = if (pixel) RoundedCornerShape(20.dp) else RoundedCornerShape(8.dp)
+    val chipShape = RoundedCornerShape(20.dp)
     val chipBorder = trace.color.copy(alpha = if (dark) 0.22f else 0.28f)
     Row(
         modifier = Modifier

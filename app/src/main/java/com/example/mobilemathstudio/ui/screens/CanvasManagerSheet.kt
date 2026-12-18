@@ -109,7 +109,7 @@ fun CanvasManagerContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(if (pixel) 24.dp else 14.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(if (pixel) scheme.primaryContainer else scheme.primary.copy(alpha = 0.18f))
                 .clickable {
                     newName = ""
@@ -247,7 +247,7 @@ private fun CanvasRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (pixel) 20.dp else 12.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(if (active) highlight else Color.Transparent)
             .clickable(onClick = onSelect)
             .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),

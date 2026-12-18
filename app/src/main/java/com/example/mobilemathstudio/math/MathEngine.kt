@@ -100,6 +100,12 @@ object MathEngine {
      * Complex branch. The real [solve] path is unchanged and stays the default.
      */
     fun solveComplex(raw: String): SolveOutcome = try {
+        val prepared = SymjaEngine.prepareUserInput(SymjaEngine.encodeSubscripts(raw))
+        // Periodic trig equations without `i` keep clean school families (`k ∈ ℤ`)
+        // instead of raw Symja `ConditionalExpression(...)`.
+        if (!SymjaEngine.hasImaginaryUnit(prepared)) {
+            TrigSymbolic.solve(raw)?.let { return it }
+        }
         SymjaEngine.solveComplex(raw)
     } catch (_: Throwable) {
         SolveOutcome.Error("Could not evaluate", 0, 0)
@@ -398,8 +404,10 @@ object MathEngine {
                 }
                 val name = source.substring(i, j)
                 val key = name.lowercase()
+                // `log_2(x)` / `log_{10}(x)` is a base-b logarithm function, not a variable `log_2`.
+                val isBaseLog = key.startsWith("log_") && source.getOrNull(j) == '('
                 // `I` is the imaginary unit after [SymjaEngine.prepareUserInput], not an unknown.
-                if (name != "I" && key !in CONSTANTS && key !in FUNCTIONS) unknowns += name
+                if (!isBaseLog && name != "I" && key !in CONSTANTS && key !in FUNCTIONS) unknowns += name
                 i = j
             } else {
                 i++

@@ -226,26 +226,61 @@ object CasSolver {
     }
 
     private fun solveLog(left: String, right: String, variable: String): SolveOutcome? {
-        parseFnSum(left, "ln")?.let { leftArgs ->
-            parseFnSum(right, "ln")?.let { rightArgs ->
-                return solveLogEquality(leftArgs, rightArgs, variable, left, right)
+        parseLogSum(left)?.let { leftLog ->
+            parseLogSum(right)?.let { rightLog ->
+                if (abs(leftLog.base - rightLog.base) < 1e-9) {
+                    return solveLogEquality(leftLog.args, rightLog.args, variable, left, right)
+                }
             }
-            return solveLogSum(leftArgs, right, variable, natural = true, left = left)
+            return solveLogSum(leftLog.args, right, variable, base = leftLog.base, left = left)
         }
-        parseFnSum(left, "log")?.let { leftArgs ->
-            parseFnSum(right, "log")?.let { rightArgs ->
-                return solveLogEquality(leftArgs, rightArgs, variable, left, right)
-            }
-            return solveLogSum(leftArgs, right, variable, natural = false, left = left)
-        }
-        // Symmetric form: `c = ln(A) + ln(B)`
-        parseFnSum(right, "ln")?.let { rightArgs ->
-            return solveLogSum(rightArgs, left, variable, natural = true, left = right)
-        }
-        parseFnSum(right, "log")?.let { rightArgs ->
-            return solveLogSum(rightArgs, left, variable, natural = false, left = right)
+        // Symmetric form: `c = ln(A) + ln(B)` or `3 = log_2(x+1) + log_2(x-1)`
+        parseLogSum(right)?.let { rightLog ->
+            return solveLogSum(rightLog.args, left, variable, base = rightLog.base, left = right)
         }
         return null
+    }
+
+    private data class LogSum(val base: Double, val args: List<String>)
+
+    /**
+     * Parses `ln(a)+ln(b)+…`, `log(a)+log(b)+…`, or `log_b(a)+log_b(c)+…` with a shared base.
+     */
+    private fun parseLogSum(expr: String): LogSum? {
+        val args = mutableListOf<String>()
+        var sharedBase: Double? = null
+        var rest = expr
+        while (true) {
+            val (base, afterFn) = when {
+                rest.startsWith("ln(", ignoreCase = true) -> E to rest.substring(2)
+                rest.startsWith("log(", ignoreCase = true) -> 10.0 to rest.substring(3)
+                rest.startsWith("log_", ignoreCase = true) -> {
+                    val afterUnder = rest.substring(4)
+                    val (baseStr, tail) = if (afterUnder.startsWith("{")) {
+                        val endBrace = afterUnder.indexOf('}')
+                        if (endBrace <= 1) return null
+                        afterUnder.substring(1, endBrace) to afterUnder.substring(endBrace + 1)
+                    } else {
+                        val open = afterUnder.indexOf('(')
+                        if (open <= 0) return null
+                        afterUnder.substring(0, open) to afterUnder.substring(open)
+                    }
+                    if (!tail.startsWith("(")) return null
+                    val b = safeEval(baseStr, emptyMap()) ?: return null
+                    if (b <= 0.0 || abs(b - 1.0) < 1e-12) return null
+                    b to tail
+                }
+                else -> return null
+            }
+            if (sharedBase != null && abs(sharedBase - base) > 1e-9) return null
+            sharedBase = base
+            val close = matchingParen(afterFn, 0) ?: return null
+            args += afterFn.substring(1, close)
+            rest = afterFn.substring(close + 1)
+            if (rest.isEmpty()) return args.takeIf { it.isNotEmpty() }?.let { LogSum(base, it) }
+            if (!rest.startsWith("+")) return null
+            rest = rest.substring(1)
+        }
     }
 
     /**
@@ -308,16 +343,17 @@ object CasSolver {
         args: List<String>,
         right: String,
         variable: String,
-        natural: Boolean,
+        base: Double,
         left: String,
     ): SolveOutcome? {
         val c = safeEval(right, emptyMap()) ?: return null
-        val product = if (natural) exp(c) else 10.0.pow(c)
+        val natural = abs(base - E) < 1e-9
+        val product = if (natural) exp(c) else base.pow(c)
         val productExpr = args.joinToString("*") { "($it)" }
         val roots = numericRoots("($productExpr)-($product)", variable).filter { x ->
             args.all { arg ->
                 val u = safeEval(arg, mapOf(variable to x)) ?: return@all false
-                u > 1e-15
+                u > 1e-12
             } && satisfiesEquation(left, right, variable, x)
         }
         if (roots.isEmpty()) return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)

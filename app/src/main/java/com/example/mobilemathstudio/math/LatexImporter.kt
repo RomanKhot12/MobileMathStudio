@@ -97,6 +97,8 @@ object LatexImporter {
         "det", "gcd", "mod",
     )
 
+    private val FUNCTIONS_BY_LENGTH = FUNCTIONS.sortedByDescending { it.length }
+
     private class Parser(private val src: String) {
         private var pos = 0
 
@@ -194,9 +196,19 @@ object LatexImporter {
             return out
         }
 
-        /** `2x^2` raises only `x`, not `2x`. */
+        /** `2x^2` raises only `x`, while `\cos^2(x)` and `\log_2(x)` keep the whole function name as base. */
         private fun takeBase(out: MutableList<MathNode>, buf: StringBuilder): MathNode {
             if (buf.isNotEmpty()) {
+                val tail = buf.toString()
+                val fn = FUNCTIONS_BY_LENGTH.firstOrNull { name ->
+                    tail.endsWith(name, ignoreCase = true) &&
+                        (tail.length == name.length || !tail[tail.length - name.length - 1].isLetter())
+                }
+                if (fn != null) {
+                    val matched = tail.takeLast(fn.length)
+                    buf.delete(buf.length - fn.length, buf.length)
+                    return MathNode.Text(matched)
+                }
                 val last = buf.last()
                 buf.deleteCharAt(buf.length - 1)
                 return MathNode.Text(last.toString())

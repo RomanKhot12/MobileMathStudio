@@ -109,10 +109,12 @@ import androidx.compose.ui.zIndex
 import com.example.mobilemathstudio.R
 import com.example.mobilemathstudio.performance.Motion
 import com.example.mobilemathstudio.ui.components.pressableScale
+import com.example.mobilemathstudio.ui.glass.GlassShapeKind
 import com.example.mobilemathstudio.ui.glass.KeyboardGlassRegistry
 import com.example.mobilemathstudio.ui.glass.LiquidGlassBackdropState
+import com.example.mobilemathstudio.ui.glass.LiquidGlassParams
 import com.example.mobilemathstudio.ui.glass.LiquidGlassPresets
-import com.example.mobilemathstudio.ui.glass.floatingKeyboardLiquidGlass
+import com.example.mobilemathstudio.ui.glass.LiquidGlassSurface
 import com.example.mobilemathstudio.ui.math.MathKeyGlyph
 import com.example.mobilemathstudio.ui.math.MathKeyKind
 import com.example.mobilemathstudio.settings.DesignStyle
@@ -226,156 +228,141 @@ fun MathKeyboard(
         }
     }
 
-    val chevronRadiusPx = with(density) { 18.dp.toPx() }
-    val chevronGlassTint = if (dark) Color(0xFF141822) else WinLightKeyFunction
-    val chevronGlassAlpha = if (dark) 0.34f else 0.48f
-    val chevronFallbackTop = if (dark) Color(0xE01C2029) else WinLightKeyDigit.copy(alpha = 0.94f)
-    val chevronFallbackBottom = if (dark) Color(0xE013161D) else WinLightKeyFunction.copy(alpha = 0.94f)
-    val chevronRimTop = if (dark) Color.White.copy(alpha = 0.22f) else Color(0xFFF9FBFE)
-    val chevronRimBottom = if (dark) Color.White.copy(alpha = 0.05f) else WinLightTextPrimary.copy(alpha = 0.14f)
+    val dockGlassParams = remember(dark) {
+        LiquidGlassParams(
+            blurRadiusDp = LiquidGlassPresets.SHARED_BLUR_RADIUS_DP,
+            rimCrispness = 0.28f,
+            refractionStrength = 0.09f,
+            bevelWidthDp = 9f,
+            ior = 1.65f,
+            dispersion = 0.055f,
+            mirrorStrength = 0.45f,
+            mirrorAxisDp = 12f,
+            lightAngleDeg = 138f,
+            highlightIntensity = if (dark) 0.52f else 0.72f,
+            highlightWidthDp = 1.6f,
+            shadowIntensity = 0.35f,
+            fresnelIntensity = 0.42f,
+            tintAlpha = if (dark) 0.34f else 0.46f,
+            saturationBoost = 1.12f,
+            darkGlass = dark,
+            cornerRadiusDp = 28f,
+            shapeKind = GlassShapeKind.ROUNDED_CARD,
+        )
+    }
+    val dockShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val fallbackGlassDockBg = if (dark) Color(0xD8141822) else Color(0xE8F1F5FB)
+    val fallbackGlassDockRim = if (dark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.78f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (pixel) Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                else Modifier,
-            )
-            .background(if (pixel) MaterialTheme.colorScheme.surfaceContainerLow else Color.Transparent)
             .onGloballyPositioned { coords ->
                 hostCoords = coords
                 val measured = coords.size.height.toFloat()
                 if (measured > 80f) heightPx = measured
             }
             .graphicsLayer { translationY = hiddenFraction.value * heightPx; clip = false }
-            .then(
-                if (pixel) {
-                    Modifier
-                } else {
-                    Modifier.floatingKeyboardLiquidGlass(
-                        backdropState = backdropState,
-                        registry = glassRegistry,
-                        params = keyOptics,
-                        glassEnabled = glassEnabled,
-                        hostCoordsProvider = { hostCoords },
-                        originYOffsetPxProvider = { hiddenFraction.value * heightPx },
-                    )
-                },
-            )
-            .navigationBarsPadding()
             .onGloballyPositioned { overlayCoords = it },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color.Transparent)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        ) {
-            if (onCollapse != null) {
-                var chevronCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                DisposableEffect(Unit) {
-                    onDispose { glassRegistry.remove("chevron") }
-                }
-                LaunchedEffect(hostCoords, chevronCoords, dark, glassEnabled) {
-                    val cc = chevronCoords ?: return@LaunchedEffect
-                    glassRegistry.update(
-                        id = "chevron",
-                        hostCoords = hostCoords,
-                        childCoords = cc,
-                        cornerRadiusPx = chevronRadiusPx,
-                        glassTint = chevronGlassTint,
-                        glassTintAlpha = chevronGlassAlpha,
-                        fallbackFillTop = chevronFallbackTop,
-                        fallbackFillBottom = chevronFallbackBottom,
-                        fallbackRimTop = chevronRimTop,
-                        fallbackRimBottom = chevronRimBottom,
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.Transparent)
-                        .padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                    KeyboardChevron(
-                        collapsed = false,
-                        onClick = onCollapse,
-                        modifier = Modifier
-                            .onGloballyPositioned { coords ->
-                                chevronCoords = coords
-                                glassRegistry.update(
-                                    id = "chevron",
-                                    hostCoords = hostCoords,
-                                    childCoords = coords,
-                                    cornerRadiusPx = chevronRadiusPx,
-                                    glassTint = chevronGlassTint,
-                                    glassTintAlpha = chevronGlassAlpha,
-                                    fallbackFillTop = chevronFallbackTop,
-                                    fallbackFillBottom = chevronFallbackBottom,
-                                    fallbackRimTop = chevronRimTop,
-                                    fallbackRimBottom = chevronRimBottom,
-                                )
-                            }
-                            .graphicsLayer {
-                                alpha = (1f - hiddenFraction.value).coerceIn(0f, 1f)
-                            },
-                    )
-                    if (showPageButtons) {
-                        KeyboardLayouts.pageKeys(layer).forEach { key ->
-                            LayoutPageButton(
-                                spec = key,
-                                pixel = pixel,
-                                onClick = { dispatch(key.action) },
-                            )
-                        }
-                    }
-                    }
-                    NumberDomainToggle(
-                        domain = numberDomain,
-                        pixel = pixel,
-                        onSelect = onNumberDomain,
-                    )
-                }
-            }
+        val keyboardBody: @Composable () -> Unit = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color.Transparent)
-                    .heightIn(max = 380.dp)
-                    .verticalScroll(scrollState)
-                    // Consume accidental taps inside the 6 dp gaps between keys without painting any background.
-                    .clickable(
-                        enabled = visible,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-                verticalArrangement = Arrangement.spacedBy(KeyGap),
+                    .navigationBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
-                val complexNow = numberDomain == com.example.mobilemathstudio.settings.NumberDomain.Complex
-                if (pixel && animationsEnabled) {
-                    AnimatedContent(
-                        targetState = Triple(layer, script, complexNow),
-                        transitionSpec = {
-                            (fadeIn(PixelMotion.effects(true)) + scaleIn(
-                                initialScale = 0.965f,
-                                animationSpec = PixelMotion.fastSpatial(true),
-                            )) togetherWith (fadeOut(PixelMotion.effects(true)) + scaleOut(
-                                targetScale = 0.965f,
-                                animationSpec = PixelMotion.fastSpatial(true),
-                            ))
-                        },
-                        label = "pixel-keyboard-layer",
-                    ) { (activeLayer, activeScript, activeComplex) ->
+                if (onCollapse != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.Transparent)
+                            .padding(start = 6.dp, end = 6.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            KeyboardChevron(
+                                collapsed = false,
+                                onClick = onCollapse,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = (1f - hiddenFraction.value).coerceIn(0f, 1f)
+                                },
+                            )
+                            if (showPageButtons) {
+                                KeyboardLayouts.pageKeys(layer).forEach { key ->
+                                    LayoutPageButton(
+                                        spec = key,
+                                        pixel = pixel,
+                                        onClick = { dispatch(key.action) },
+                                    )
+                                }
+                            }
+                        }
+                        NumberDomainToggle(
+                            domain = numberDomain,
+                            pixel = pixel,
+                            onSelect = onNumberDomain,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Transparent)
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(scrollState)
+                        // Consume accidental taps inside the gaps between keys without painting any background.
+                        .clickable(
+                            enabled = visible,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(KeyGap),
+                ) {
+                    val complexNow = numberDomain == com.example.mobilemathstudio.settings.NumberDomain.Complex
+                    if (animationsEnabled) {
+                        AnimatedContent(
+                            targetState = Triple(layer, script, complexNow),
+                            transitionSpec = {
+                                (fadeIn(PixelMotion.effects(true)) + scaleIn(
+                                    initialScale = 0.965f,
+                                    animationSpec = PixelMotion.fastSpatial(true),
+                                )) togetherWith (fadeOut(PixelMotion.effects(true)) + scaleOut(
+                                    targetScale = 0.965f,
+                                    animationSpec = PixelMotion.fastSpatial(true),
+                                ))
+                            },
+                            label = "keyboard-layer-switch",
+                        ) { (activeLayer, activeScript, activeComplex) ->
+                            KeyboardPage(
+                                layer = activeLayer,
+                                script = activeScript,
+                                nestedSlot = nestedSlot,
+                                accent = accent,
+                                dark = dark,
+                                glassLook = glassEnabled,
+                                registry = glassRegistry,
+                                hostCoords = hostCoords,
+                                scrollOffsetPx = scrollState.value,
+                                canUndo = canUndo,
+                                canRedo = canRedo,
+                                screenWidthPx = screenWidthPx,
+                                onAction = { dispatch(it) },
+                                onFlyout = { flyoutVisual = it },
+                                complex = activeComplex,
+                                overlayCoords = overlayCoords,
+                            )
+                        }
+                    } else {
                         KeyboardPage(
-                            layer = activeLayer,
-                            script = activeScript,
+                            layer = layer,
+                            script = script,
                             nestedSlot = nestedSlot,
                             accent = accent,
                             dark = dark,
@@ -388,29 +375,51 @@ fun MathKeyboard(
                             screenWidthPx = screenWidthPx,
                             onAction = { dispatch(it) },
                             onFlyout = { flyoutVisual = it },
-                            complex = activeComplex,
+                            complex = complexNow,
                             overlayCoords = overlayCoords,
                         )
                     }
-                } else {
-                    KeyboardPage(
-                        layer = layer,
-                        script = script,
-                        nestedSlot = nestedSlot,
-                        accent = accent,
-                        dark = dark,
-                        glassLook = glassEnabled,
-                        registry = glassRegistry,
-                        hostCoords = hostCoords,
-                        scrollOffsetPx = scrollState.value,
-                        canUndo = canUndo,
-                        canRedo = canRedo,
-                        screenWidthPx = screenWidthPx,
-                        onAction = { dispatch(it) },
-                        onFlyout = { flyoutVisual = it },
-                        complex = complexNow,
-                        overlayCoords = overlayCoords,
-                    )
+                }
+            }
+        }
+
+        // Single unified keyboard surface:
+        // - Google Pixel: clean tonal M3 Expressive surfaceContainerLow dock.
+        // - Liquid Glass: ONE unified LiquidGlassSurface panel wrapping lightweight expressive keys
+        //   (eliminates 36+ per-key shaders for locked 60/120 FPS).
+        when {
+            pixel -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(dockShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    keyboardBody()
+                }
+            }
+            glassEnabled && backdropState != null -> {
+                LiquidGlassSurface(
+                    backdropState = backdropState,
+                    params = dockGlassParams,
+                    drawOuterShadow = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                        .clip(dockShape),
+                ) {
+                    keyboardBody()
+                }
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(dockShape)
+                        .background(fallbackGlassDockBg)
+                        .border(1.dp, fallbackGlassDockRim, dockShape),
+                ) {
+                    keyboardBody()
                 }
             }
         }
@@ -464,19 +473,16 @@ private fun KeyboardPage(
         }
     }
     val rowGap = when {
-        layer == KeyboardLayer.Letters && pixel -> 5.dp
-        layer == KeyboardLayer.Letters -> 4.dp
-        pixel -> 7.dp
-        else -> KeyGap
+        layer == KeyboardLayer.Letters -> 5.dp
+        else -> 7.dp
     }
-    val verticalGap = if (pixel) 7.dp else KeyGap
+    val verticalGap = 7.dp
     Column(verticalArrangement = Arrangement.spacedBy(verticalGap)) {
                 rows.forEachIndexed { rowIndex, row ->
                     val compactKeyHeight = when {
-                        layer == KeyboardLayer.Letters && rowIndex == 0 -> if (pixel) 42.dp else 40.dp
-                        layer == KeyboardLayer.Letters && pixel -> 45.dp
-                        pixel -> 48.dp
-                        else -> KeyHeight
+                        layer == KeyboardLayer.Letters && rowIndex == 0 -> 42.dp
+                        layer == KeyboardLayer.Letters -> 45.dp
+                        else -> 48.dp
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -857,18 +863,26 @@ private fun RowScope.MathKey(
     val colors = remember(keyKind, accent, dark, glassLook) {
         keyPalette(keyKind, accent, dark, glassLook)
     }
+    val glassKeyFillTarget = when {
+        highlightImaginary -> accent.copy(alpha = if (dark) 0.42f else 0.28f)
+        pressed -> lerp(colors.fill, if (dark) Color.White else accent, if (dark) 0.20f else 0.16f)
+        else -> colors.fill.copy(alpha = if (dark) 0.56f else 0.72f)
+    }
+    val glassKeyFill by animateColorAsState(
+        targetValue = glassKeyFillTarget,
+        animationSpec = PixelMotion.effects(animationsEnabled),
+        label = "glass-key-fill",
+    )
     val keyFill = when {
         pixel && highlightImaginary -> scheme.primaryContainer
         pixel -> pixelFill
-        else -> colors.fill
+        else -> glassKeyFill
     }
     val keyInk = when {
         pixel && highlightImaginary -> scheme.onPrimaryContainer
         pixel -> pixelInk
         else -> colors.content
     }
-    val glassTint = if (highlightImaginary) accent else colors.glassTint
-    val glassTintAlpha = if (highlightImaginary) 0.48f else colors.glassTintAlpha
     val description = when (spec.icon) {
         KeyIcon.Undo -> stringResource(R.string.cd_undo)
         KeyIcon.Redo -> stringResource(R.string.cd_redo)
@@ -880,7 +894,6 @@ private fun RowScope.MathKey(
     }
     val view = LocalView.current
     val density = LocalDensity.current
-    val keyRadiusPx = with(density) { KeyRadius.toPx() }
     val keyScope = rememberCoroutineScope()
     val hasFlyout = spec.flyout.isNotEmpty()
     val currentClick by rememberUpdatedState(onClick)
@@ -891,14 +904,10 @@ private fun RowScope.MathKey(
     var keyCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val press by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
-        animationSpec = if (pixel) {
-            PixelMotion.fastSpatial(animationsEnabled)
-        } else {
-            Motion.effects(animationsEnabled, durationMillis = if (pressed) 40 else 140)
-        },
+        animationSpec = PixelMotion.fastSpatial(animationsEnabled),
         label = "key-press",
     )
-    val pixelRestCorner = if (pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Digit) {
+    val keyRestCorner = if (pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Digit) {
         22.dp
     } else if (
         pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Confirm ||
@@ -909,37 +918,15 @@ private fun RowScope.MathKey(
     } else {
         24.dp
     }
-    val pixelCorner by animateDpAsState(
-        targetValue = if (pressed) 10.dp else pixelRestCorner,
+    val keyCorner by animateDpAsState(
+        targetValue = if (pressed) 10.dp else keyRestCorner,
         animationSpec = PixelMotion.fastSpatial(animationsEnabled),
-        label = "pixel-key-corner",
+        label = "key-corner",
     )
-    val useExpressiveAccentShape = pixel &&
-        pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Confirm &&
-        !pressed
-    val cookieAccentShape = if (pixel) pixelCookie6Shape() else RoundedCornerShape(KeyRadius)
-    val pixelShape = if (useExpressiveAccentShape) cookieAccentShape else RoundedCornerShape(pixelCorner)
-
-    DisposableEffect(slotId) {
-        onDispose { registry.remove(slotId) }
-    }
-
-    LaunchedEffect(slotId, hostCoords, keyCoords, scrollOffsetPx, colors, enabled) {
-        val kc = keyCoords ?: return@LaunchedEffect
-        registry.update(
-            id = slotId,
-            hostCoords = hostCoords,
-            childCoords = kc,
-            cornerRadiusPx = keyRadiusPx,
-            glassTint = glassTint,
-            glassTintAlpha = glassTintAlpha,
-            fallbackFillTop = colors.fill,
-            fallbackFillBottom = colors.fillBottom,
-            fallbackRimTop = colors.rimTop,
-            fallbackRimBottom = colors.rimBottom,
-            contentAlpha = if (enabled) 1f else 0.38f,
-        )
-    }
+    val useExpressiveAccentShape =
+        pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Confirm && !pressed
+    val cookieAccentShape = pixelCookie6Shape()
+    val keyShape = if (useExpressiveAccentShape) cookieAccentShape else RoundedCornerShape(keyCorner)
 
     val menuFlyout = spec.flyoutStyle == FlyoutStyle.Menu
 
@@ -969,59 +956,31 @@ private fun RowScope.MathKey(
         return null
     }
 
-    val pressFlashColor = if (dark) Color.White else WinLightTextPrimary
-    val pressFlashPeak = if (dark) 0.22f else 0.12f
-
     Box(
         modifier = Modifier
             .weight(spec.weight)
             .height(keyHeight)
             .zIndex(if (flyoutOpen) 8f else 0f)
-            .onGloballyPositioned { coords ->
-                keyCoords = coords
-                registry.update(
-                    id = slotId,
-                    hostCoords = hostCoords,
-                    childCoords = coords,
-                    cornerRadiusPx = keyRadiusPx,
-                    glassTint = glassTint,
-                    glassTintAlpha = glassTintAlpha,
-                    fallbackFillTop = colors.fill,
-                    fallbackFillBottom = colors.fillBottom,
-                    fallbackRimTop = colors.rimTop,
-                    fallbackRimBottom = colors.rimBottom,
-                    contentAlpha = if (enabled) 1f else 0.38f,
-                )
-            }
+            .onGloballyPositioned { coords -> keyCoords = coords }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = description
                 if (!enabled) disabled()
                 onClick { currentClick(); true }
             }
-            // Fast tactile press flash on top of the batched glass keycap (Liquid Glass only).
-            .drawBehind {
-                if (!pixel && press > 0.001f) {
-                    val r = keyRadiusPx.coerceAtMost(minOf(size.width, size.height) * 0.5f)
-                    drawRoundRect(
-                        color = pressFlashColor.copy(alpha = pressFlashPeak * press),
-                        cornerRadius = CornerRadius(r, r),
-                    )
-                }
-            }
             .graphicsLayer {
-                val squeeze = if (pixel) 0.085f else 0.05f
+                val squeeze = 0.085f
                 val s = if (animationsEnabled) 1f - squeeze * press else 1f
                 scaleX = s
                 scaleY = s
             }
+            .clip(keyShape)
+            .background(keyFill)
             .then(
                 if (pixel) {
                     Modifier
-                        .clip(pixelShape)
-                        .background(keyFill)
                 } else {
-                    Modifier
+                    Modifier.border(0.75.dp, colors.rimTop.copy(alpha = if (dark) 0.22f else 0.58f), keyShape)
                 },
             )
             .pointerInput(spec, enabled, pixel) {
@@ -1537,26 +1496,28 @@ private fun LayoutPageButton(
     )
     val fill = when {
         pixel -> scheme.tertiaryContainer
-        dark -> Color.White.copy(alpha = 0.10f)
-        else -> Color.White.copy(alpha = 0.70f)
+        dark -> Color.White.copy(alpha = 0.14f)
+        else -> Color.White.copy(alpha = 0.72f)
     }
     val ink = when {
         pixel -> scheme.onTertiaryContainer
         dark -> WinTextPrimary
         else -> WinLightTextPrimary
     }
+    val glassRim = if (dark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f)
     Box(
         modifier = Modifier
             .size(36.dp)
             .semantics { contentDescription = description }
             .graphicsLayer {
-                val squeeze = if (pixel) 0.08f else 0.05f
+                val squeeze = 0.085f
                 val scale = 1f - squeeze * press
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(if (pixel) corner else 18.dp))
+            .clip(RoundedCornerShape(corner))
             .background(fill)
+            .then(if (pixel) Modifier else Modifier.border(0.75.dp, glassRim, RoundedCornerShape(corner)))
             .drawBehind {
                 if (!pixel && press > 0.01f) {
                     drawRoundRect(
@@ -1743,31 +1704,32 @@ fun KeyboardChevron(
         }
         return
     }
-    val strokeColor = if (dark) WinTextPrimary else WinLightTextPrimary.copy(alpha = 0.82f)
+    val strokeColor = if (dark) WinTextPrimary else WinLightTextPrimary.copy(alpha = 0.88f)
+    val glassBg = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
+    val glassRim = if (dark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.85f)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 10.dp else 18.dp,
+        animationSpec = PixelMotion.fastSpatial(animations),
+        label = "glass-chevron-corner",
+    )
     Box(
         modifier = modifier
             .size(36.dp)
             .semantics { contentDescription = description }
             .graphicsLayer { rotationZ = rotation }
-            .pressableScale(onClick = onClick),
+            .clip(RoundedCornerShape(corner))
+            .background(glassBg)
+            .border(0.75.dp, glassRim, RoundedCornerShape(corner))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(16.dp)) {
-            val stroke = 2.2.dp.toPx()
-            drawLine(
-                color = strokeColor,
-                start = Offset(size.width * 0.12f, size.height * 0.32f),
-                end = Offset(size.width * 0.5f, size.height * 0.72f),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = strokeColor,
-                start = Offset(size.width * 0.88f, size.height * 0.32f),
-                end = Offset(size.width * 0.5f, size.height * 0.72f),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-        }
+        Icon(
+            imageVector = Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            tint = strokeColor,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
