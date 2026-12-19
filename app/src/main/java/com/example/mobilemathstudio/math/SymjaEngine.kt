@@ -964,9 +964,9 @@ object SymjaEngine {
     )
 
     // Space-separated implicit products with the imaginary unit `i`:
-    //   forward: `i z_1`, `i x`, `i (x+1)`, `i 2`, `i √2` -> `i*...`
-    //   reverse: `z_1 i`, `x i`, `a_n i`, `(x+1) i`       -> `...*i`
-    private val I_SPACE_RIGHT = Regex("""(?<![A-Za-z0-9_])([iI])\s+(?=[A-Za-z0-9(√\[])""")
+    //   forward: `i z_1`, `3i z_2`, `i x`, `i (x+1)`, `i 2`, `i √2` -> `...i*...`
+    //   reverse: `z_1 i`, `x i`, `a_n i`, `(x+1) i`                  -> `...*i`
+    private val I_SPACE_RIGHT = Regex("""(?<![A-Za-z_])([iI])\s+(?=[A-Za-z0-9(√\[])""")
     private val LEFT_SPACE_I = Regex("""(?<=[A-Za-z0-9_)\]])\s+([iI])(?![A-Za-z0-9_])""")
 
     internal fun splitImaginaryProducts(raw: String): String {
@@ -976,7 +976,8 @@ object SymjaEngine {
         var i = 0
         while (i < spaced.length) {
             val c = spaced[i]
-            val boundary = i == 0 || !spaced[i - 1].isLetter()
+            val prev = if (i > 0) spaced[i - 1] else null
+            val boundary = prev == null || (!prev.isLetter() && prev != '_')
             if (boundary && (c == 'i' || c == 'I')) {
                 var j = i + 1
                 while (j < spaced.length && (spaced[j].isLetterOrDigit() || spaced[j] == '_' || spaced[j] == '{' || spaced[j] == '}')) {
@@ -995,14 +996,22 @@ object SymjaEngine {
                     i = j
                     continue
                 }
+                val needLeadingMul = prev != null && (prev.isDigit() || prev == ')')
                 if (j > i + 1 && spaced[i + 1].isLetter()) {
+                    if (needLeadingMul) sb.append('*')
                     sb.append(c).append('*').append(spaced.substring(i + 1, j))
                     i = j
                     continue
                 }
                 val next = spaced.getOrNull(i + 1)
                 if (next != null && (next.isDigit() || next == '(' || next == '√')) {
+                    if (needLeadingMul) sb.append('*')
                     sb.append(c).append('*')
+                    i++
+                    continue
+                }
+                if (needLeadingMul) {
+                    sb.append('*').append(c)
                     i++
                     continue
                 }

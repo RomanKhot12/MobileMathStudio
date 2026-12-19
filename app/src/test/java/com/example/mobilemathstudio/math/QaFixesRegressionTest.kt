@@ -111,6 +111,8 @@ class QaFixesRegressionTest {
     fun implicitMultiplicationSplitsImaginaryUnitFromVariablesAndSubscripts() {
         assertEquals("i*z_1", SymjaEngine.splitImaginaryProducts("i z_1"))
         assertEquals("i*z_1", SymjaEngine.splitImaginaryProducts("iz_1"))
+        assertEquals("3*i*z_2", SymjaEngine.splitImaginaryProducts("3i z_2"))
+        assertEquals("3*i*z_2", SymjaEngine.splitImaginaryProducts("3iz_2"))
         assertEquals("i*x_2", SymjaEngine.splitImaginaryProducts("i x_2"))
         assertEquals("i*a_n", SymjaEngine.splitImaginaryProducts("i a_n"))
         assertEquals("i*x", SymjaEngine.splitImaginaryProducts("i x"))
@@ -134,6 +136,31 @@ class QaFixesRegressionTest {
         assertTrue("eqs=$eqs → $outcome", outcome is SolveOutcome.Solutions)
         val lines = (outcome as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") }
         assertEquals(listOf("z_1=2+i", "z_2=1-2i"), lines)
+
+        // All 3 subscript patterns together: `iz_1`, `z_1 i`, `3i z_2` (and `3iz_2`)
+        for (eq2 in listOf("z_1 i - 3i z_2 = -4 - 5i", "z_1 i - 3iz_2 = -4 - 5i")) {
+            val sys2 = MathEngine.solveSystem(
+                listOf("iz_1 + 2z_2 = 3 - i", eq2),
+                domain = NumberDomain.Complex,
+            )
+            assertTrue("eq2=$eq2 → $sys2", sys2 is SolveOutcome.Solutions)
+            assertEquals(
+                listOf("z_1=1+i", "z_2=2-i"),
+                (sys2 as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") },
+            )
+        }
+        val latexSys2 = LatexImporter.import(
+            "\\begin{cases} iz_1 + 2z_2 = 3 - i \\\\ z_1 i - 3i z_2 = -4 - 5i \\end{cases}",
+        )
+        val latexOut2 = MathEngine.solveSystem(
+            latexSys2.documents.map { it.toLinear() },
+            domain = NumberDomain.Complex,
+        )
+        assertTrue("latexSys2 → $latexOut2", latexOut2 is SolveOutcome.Solutions)
+        assertEquals(
+            listOf("z_1=1+i", "z_2=2-i"),
+            (latexOut2 as SolveOutcome.Solutions).exactLines.map { it.replace(" ", "") },
+        )
     }
 
     @Test
