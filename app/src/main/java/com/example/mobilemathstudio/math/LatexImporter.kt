@@ -3,6 +3,7 @@ package com.example.mobilemathstudio.math
 import com.example.mobilemathstudio.math.expr.MathCaret
 import com.example.mobilemathstudio.math.expr.MathDocument
 import com.example.mobilemathstudio.math.expr.MathNode
+import com.example.mobilemathstudio.math.expr.MatrixBracket
 
 /**
  * Parses a LaTeX fragment into the structured AST so an imported formula is
@@ -51,25 +52,71 @@ object LatexImporter {
             .replace("\\left", "")
             .replace("\\right", "")
             .replace("\\!", "")
-            .replace("\\,", "")
-            .replace("\\;", "")
-            .replace("\\:", "")
-            .replace("&", "")
+            .replace("\\,", " ")
+            .replace("\\;", " ")
+            .replace("\\:", " ")
         return s.trim()
     }
 
+    /**
+     * Splits top-level system rows on `\\` while keeping `\begin{pmatrix}...\end{pmatrix}`,
+     * `bmatrix`, `vmatrix`, and `matrix` intact as single matrix expressions (never turned into `{`).
+     */
     private fun splitRows(input: String): List<String> {
         var s = input
-        ENVIRONMENTS.forEach { env ->
+        SYSTEM_ENVIRONMENTS.forEach { env ->
             s = s.replace("\\begin{$env}", "").replace("\\end{$env}", "")
         }
-        return s.split("\\\\").flatMap { it.split("\\newline") }
+        val rows = mutableListOf<String>()
+        val cur = StringBuilder()
+        var matrixDepth = 0
+        var i = 0
+        while (i < s.length) {
+            val beginEnv = MATRIX_BEGIN.find(s, i)?.takeIf { it.range.first == i }
+            if (beginEnv != null) {
+                matrixDepth++
+                cur.append(beginEnv.value)
+                i = beginEnv.range.last + 1
+                continue
+            }
+            val endEnv = MATRIX_END.find(s, i)?.takeIf { it.range.first == i }
+            if (endEnv != null) {
+                matrixDepth = (matrixDepth - 1).coerceAtLeast(0)
+                cur.append(endEnv.value)
+                i = endEnv.range.last + 1
+                continue
+            }
+            if (matrixDepth == 0 && s.startsWith("\\\\", i)) {
+                rows += cur.toString().replace("&", "")
+                cur.clear()
+                i += 2
+                continue
+            }
+            if (matrixDepth == 0 && s.startsWith("\\newline", i)) {
+                rows += cur.toString().replace("&", "")
+                cur.clear()
+                i += 8
+                continue
+            }
+            if (matrixDepth == 0 && s[i] == '&') {
+                i++
+                continue
+            }
+            cur.append(s[i])
+            i++
+        }
+        rows += cur.toString()
+        return rows
     }
 
-    private val ENVIRONMENTS = listOf(
-        "cases", "aligned", "align", "align*", "array", "matrix",
-        "pmatrix", "bmatrix", "gathered", "split", "equation", "equation*",
+    private val SYSTEM_ENVIRONMENTS = listOf(
+        "cases", "aligned", "align", "align*", "gathered", "split", "equation", "equation*",
     )
+    private val MATRIX_ENVIRONMENTS = setOf(
+        "pmatrix", "bmatrix", "vmatrix", "matrix", "Bmatrix", "Vmatrix", "array",
+    )
+    private val MATRIX_BEGIN = Regex("""\\begin\{(pmatrix|bmatrix|vmatrix|matrix|Bmatrix|Vmatrix|array)\}(?:\{[^}]*\})?""")
+    private val MATRIX_END = Regex("""\\end\{(pmatrix|bmatrix|vmatrix|matrix|Bmatrix|Vmatrix|array)\}""")
 
     /** Commands that stand for an empty input slot. */
     private val PLACEHOLDERS = setOf("square", "Box", "placeholder")
@@ -156,6 +203,22 @@ object LatexImporter {
                     c == '\\' -> {
                         val command = readCommand()
                         when {
+                            command == "begin" -> {
+                                val env = linearOf(wrap(readArgument())).trim()
+                                if (env in MATRIX_ENVIRONMENTS) {
+                                    flush()
+                                    if (env == "array") {
+                                        // Skip column spec like {ccc}
+                                        skipSpaces()
+                                        if (pos < src.length && src[pos] == '{') readArgument()
+                                    }
+                                    out += readMatrixBody(env)
+                                }
+                            }
+                            command == "overline" || command == "bar" -> {
+                                flush()
+                                out += MathNode.Overline(wrap(readArgument()))
+                            }
                             command == "frac" || command == "dfrac" || command == "tfrac" -> {
                                 flush()
                                 val num = wrap(readArgument())
@@ -243,6 +306,37 @@ object LatexImporter {
             val ch = src.getOrNull(pos) ?: return listOf(MathNode.Hole())
             pos++
             return listOf(MathNode.Text(ch.toString()))
+        }
+
+        private fun readMatrixBody(env: String): MathNode.Matrix {
+            val endTag = "\\end{$env}"
+            val endIdx = src.indexOf(endTag, pos)
+            val body = if (endIdx >= 0) {
+                val inner = src.substring(pos, endIdx)
+                pos = endIdx + endTag.length
+                inner
+            } else {
+                val inner = src.substring(pos)
+                pos = src.length
+                inner
+            }
+            val bracket = when (env) {
+                "bmatrix", "Bmatrix" -> MatrixBracket.Square
+                "vmatrix", "Vmatrix" -> MatrixBracket.Bar
+                else -> MatrixBracket.Paren
+            }
+            val rawRows = body.split("\\\\")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            val parsedRows = rawRows.map { rowStr ->
+                rowStr.split("&").map { cellStr ->
+                    val trimmed = cellStr.trim()
+                    if (trimmed.isEmpty()) MathNode.Hole()
+                    else wrap(rewriteImported(Parser(trimmed).parseRow(stopAtClose = false)))
+                }
+            }
+            val safeRows = parsedRows.ifEmpty { listOf(listOf(MathNode.Hole())) }
+            return MathNode.Matrix(rows = safeRows, bracket = bracket)
         }
 
         private fun readOptionalArgument(): String? {
@@ -333,6 +427,10 @@ object LatexImporter {
             foldSlashes(node.children.map { rewriteNode(it) }).ifEmpty { listOf(MathNode.Hole()) },
         )
         is MathNode.Parens -> MathNode.Parens(foldChild(rewriteNode(node.inner)))
+        is MathNode.Overline -> MathNode.Overline(foldChild(rewriteNode(node.inner)))
+        is MathNode.Matrix -> node.copy(
+            rows = node.rows.map { row -> row.map { foldChild(rewriteNode(it)) } },
+        )
         is MathNode.Fraction -> MathNode.Fraction(
             foldChild(rewriteNode(node.num)),
             foldChild(rewriteNode(node.den)),

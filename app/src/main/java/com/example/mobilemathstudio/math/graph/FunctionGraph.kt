@@ -110,6 +110,17 @@ object FunctionGraph {
                     }
                     for (eqLine in equationLines) {
                         if (eqLine.index in consumed) continue
+                        parsePolarEquation(eqLine.raw)?.let { polar ->
+                            series += sampleParametric(
+                                xExpr = "(${polar.rExpr})*cos(t)",
+                                yExpr = "(${polar.rExpr})*sin(t)",
+                                label = eqLine.raw,
+                                window = window,
+                                steps = steps,
+                                sourceIndex = eqLine.index,
+                            )
+                            continue
+                        }
                         if (looksLikeLooseParametric(eqLine.raw)) {
                             looseParamLines += eqLine
                             continue
@@ -165,6 +176,30 @@ object FunctionGraph {
 
     private val PARAM_X = Regex("""^x(?:\(t\))?=(.+)$""", RegexOption.IGNORE_CASE)
     private val PARAM_Y = Regex("""^y(?:\(t\))?=(.+)$""", RegexOption.IGNORE_CASE)
+    private val POLAR_R = Regex("""^r(?:\((?:θ|theta)\))?=(.+)$""", RegexOption.IGNORE_CASE)
+
+    private data class PolarCurve(val rExpr: String)
+
+    /**
+     * Recognizes polar curves `r = f(θ)` / `r = f(theta)` (e.g. `r = 2sin(4θ)`) and
+     * rewrites `θ` / `theta` to parameter `t` for the exact parametric engine.
+     */
+    private fun parsePolarEquation(raw: String): PolarCurve? {
+        val compact = MathEngine.normalizeForCheck(raw)
+        val m = POLAR_R.matchEntire(compact) ?: return null
+        val rhs = m.groupValues[1]
+        if (rhs.isBlank()) return null
+        val withT = rhs
+            .replace("θ", "t")
+            .replace(Regex("""(?i)\btheta\b"""), "t")
+        val vars = MathEngine.collectUnknowns(withT).map { it.lowercase() }.toSet()
+        // Reject `r = 2x` (Cartesian) while accepting `r = 2sin(4θ)` or constant circle `r = 3`.
+        if (vars.any { it != "t" }) return null
+        if (vars.isEmpty() && !compact.contains("θ") && !compact.contains("theta", ignoreCase = true)) {
+            return null
+        }
+        return PolarCurve(withT)
+    }
 
     private fun looksLikeLooseParametric(raw: String): Boolean {
         val compact = MathEngine.normalizeForCheck(raw)

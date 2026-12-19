@@ -120,7 +120,7 @@ fun MathCadApp() {
         if (!restored) {
             val snap = canvasCache[activeCanvasId] ?: canvasCache.values.firstOrNull()
             if (snap != null) {
-                typeCanvas.restore(snap.cells, Offset(snap.panX, snap.panY), snap.zoom)
+                typeCanvas.restore(snap.cells, Offset(snap.panX, snap.panY), snap.zoom, snap.wires)
             }
             restored = true
         }
@@ -175,6 +175,7 @@ fun MathCadApp() {
             panX = typeCanvas.pan.x,
             panY = typeCanvas.pan.y,
             zoom = typeCanvas.zoom,
+            wires = typeCanvas.wires,
         )
     }
 
@@ -195,7 +196,7 @@ fun MathCadApp() {
     }
 
     LaunchedEffect(
-        settings, activeCanvasId, typeCanvas.cells, typeCanvas.pan,
+        settings, activeCanvasId, typeCanvas.cells, typeCanvas.wires, typeCanvas.pan,
         typeCanvas.zoom, onboardingDone, canvases,
     ) {
         if (!restored) return@LaunchedEffect
@@ -488,6 +489,7 @@ fun MathCadApp() {
                             cells = loaded?.cells.orEmpty(),
                             pan = Offset(loaded?.panX ?: 0f, loaded?.panY ?: 0f),
                             zoom = loaded?.zoom ?: 1f,
+                            wires = loaded?.wires.orEmpty(),
                         )
                         showCanvasSheet = false
                     },
@@ -564,6 +566,7 @@ fun MathCadApp() {
                                     cells = loaded?.cells.orEmpty(),
                                     pan = Offset(loaded?.panX ?: 0f, loaded?.panY ?: 0f),
                                     zoom = loaded?.zoom ?: 1f,
+                                    wires = loaded?.wires.orEmpty(),
                                 )
                             }
                         }

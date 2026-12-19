@@ -123,7 +123,18 @@ class CompiledExpression private constructor(private val root: Node) {
     }
 
     private class Pow(val a: Node, val b: Node) : Node() {
-        override fun eval(v: Map<String, Double>, strict: Boolean) = a.eval(v, strict).pow(b.eval(v, strict))
+        override fun eval(v: Map<String, Double>, strict: Boolean): Double {
+            val base = a.eval(v, strict)
+            val exp = b.eval(v, strict)
+            if (base < 0.0 && exp.isFinite()) {
+                val inv = 1.0 / exp
+                val rounded = kotlin.math.round(inv)
+                if (abs(inv - rounded) < 1e-9 && abs(rounded) >= 1.0 && rounded.toLong() % 2L != 0L) {
+                    return -abs(base).pow(exp)
+                }
+            }
+            return base.pow(exp)
+        }
     }
 
     private class Neg(val a: Node) : Node() {

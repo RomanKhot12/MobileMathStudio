@@ -11,6 +11,7 @@ object MathEngine {
 
     fun solve(raw: String): SolveOutcome {
         return try {
+            CalculusAndMatrixSolver.solve(raw, complex = false)?.let { return it }
             val prepared = SymjaEngine.prepareUserInput(raw)
             // `ix - 3 = 0` is an equation in x over the imaginaries. Real mode
             // solves it exactly, then drops every root whose imaginary part is not zero.
@@ -105,6 +106,7 @@ object MathEngine {
      */
     fun solveComplex(raw: String): SolveOutcome {
         return try {
+            CalculusAndMatrixSolver.solve(raw, complex = true)?.let { return it }
             val prepared = SymjaEngine.prepareUserInput(SymjaEngine.encodeSubscripts(raw))
             val hasI = SymjaEngine.hasImaginaryUnit(prepared)
             if (!hasI) {
@@ -476,6 +478,7 @@ object MathEngine {
     private val CONSTANTS = setOf("pi", "e", "infinity")
     private val FUNCTIONS = setOf(
         "sin", "cos", "tan", "cot", "asin", "acos", "atan",
+        "arcsin", "arccos", "arctan", "conj", "conjugate", "det",
         "log", "ln", "sqrt", "abs", "exp", "lim", "sum",
     )
 

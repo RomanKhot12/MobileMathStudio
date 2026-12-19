@@ -59,10 +59,15 @@ object RadicalSymbolic {
             try {
                 val a = MathEngine.evaluate(under, mapOf(variable to x))
                 val b = MathEngine.evaluate(rhs, mapOf(variable to x))
-                if (a < -1e-9) return@filter false
-                if (n % 2 == 0 && b < -1e-9) return@filter false
-                val principal = a.coerceAtLeast(0.0).pow(1.0 / n)
-                abs(principal - b) < 1e-6 || (n % 2 == 1 && abs(-principal - b) < 1e-6)
+                if (n % 2 == 0) {
+                    if (a < -1e-9 || b < -1e-9) return@filter false
+                    val principal = a.coerceAtLeast(0.0).pow(1.0 / n)
+                    abs(principal - b) < 1e-6
+                } else {
+                    // Odd roots accept negative radicands and negative RHS: ∛(-27) = -3.
+                    val signedRoot = if (a < 0.0) -abs(a).pow(1.0 / n) else a.pow(1.0 / n)
+                    abs(signedRoot - b) < 1e-6
+                }
             } catch (_: Throwable) {
                 false
             }

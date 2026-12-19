@@ -25,6 +25,18 @@ object LatexCodec {
             "\\sqrt[${toLatex(node.index)}]{${toLatex(node.radicand)}}"
         }
         is MathNode.Parens -> "\\left(${toLatex(node.inner)}\\right)"
+        is MathNode.Overline -> "\\overline{${toLatex(node.inner)}}"
+        is MathNode.Matrix -> {
+            val env = when (node.bracket) {
+                com.example.mobilemathstudio.math.expr.MatrixBracket.Paren -> "pmatrix"
+                com.example.mobilemathstudio.math.expr.MatrixBracket.Square -> "bmatrix"
+                com.example.mobilemathstudio.math.expr.MatrixBracket.Bar -> "vmatrix"
+            }
+            val body = node.rows.joinToString(" \\\\ ") { row ->
+                row.joinToString(" & ") { toLatex(it) }
+            }
+            "\\begin{$env} $body \\end{$env}"
+        }
     }
 
     /** Legacy string path, kept for plain linear expressions. */

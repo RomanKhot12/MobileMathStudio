@@ -38,13 +38,41 @@ object ExportWriter {
             openDownloadStream(context, fileName, format.mime())?.use { out ->
                 when (format) {
                     ExportFormat.Pdf -> writePdf(pages, out)
-                    ExportFormat.Png -> pages.first().compress(Bitmap.CompressFormat.PNG, 100, out)
-                    ExportFormat.Jpg -> pages.first().compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    ExportFormat.Png -> {
+                        val opaque = flattenOpaque(pages.first())
+                        try {
+                            opaque.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        } finally {
+                            if (opaque !== pages.first()) opaque.recycle()
+                        }
+                    }
+                    ExportFormat.Jpg -> {
+                        val opaque = flattenOpaque(pages.first())
+                        try {
+                            opaque.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                        } finally {
+                            if (opaque !== pages.first()) opaque.recycle()
+                        }
+                    }
                 }
                 out.flush()
             } ?: return@runCatching null
             fileName
         }.onFailure { Log.e(TAG, "Export to ${format.extension()} failed", it) }.getOrNull()
+    }
+
+    /**
+     * Composites a captured page onto an opaque white A4-style sheet so PNG/JPG exports
+     * stay high-contrast and readable on dark-mode viewers and messengers (e.g. Telegram).
+     */
+    internal fun flattenOpaque(source: Bitmap, backgroundColor: Int = android.graphics.Color.WHITE): Bitmap {
+        val sw = source.forSoftwareCanvas() ?: source
+        val out = Bitmap.createBitmap(sw.width.coerceAtLeast(1), sw.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        canvas.drawColor(backgroundColor)
+        canvas.drawBitmap(sw, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        if (sw !== source) sw.recycle()
+        return out
     }
 
     private fun writePdf(pages: List<Bitmap>, out: OutputStream) {

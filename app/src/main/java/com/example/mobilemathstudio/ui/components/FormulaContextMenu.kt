@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.ContentPasteGo
 import androidx.compose.material.icons.outlined.CopyAll
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Functions
+import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.CopyAll
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Functions
+import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.Icon
 import com.example.mobilemathstudio.ui.theme.PixelExpressiveIconButton
@@ -95,6 +97,7 @@ fun FormulaContextMenu(
     onDelete: () -> Unit,
     onSelect: (() -> Unit)? = null,
     onPlot: (() -> Unit)? = null,
+    onDisconnectWires: (() -> Unit)? = null,
     /** Present only when the long press landed inside a child slot. */
     onCopySlot: (() -> Unit)? = null,
     onPasteSlot: (() -> Unit)? = null,
@@ -115,6 +118,9 @@ fun FormulaContextMenu(
             SlotActions(scheme.onSurface, onCopySlot, onPasteSlot, pixel = true)
             onPlot?.let {
                 PixelExpressiveIconButton(Icons.AutoMirrored.Rounded.ShowChart, stringResource(R.string.cd_plot_graph), scheme.primary, it, size = 38.dp, iconSize = 19.dp)
+            }
+            onDisconnectWires?.let {
+                PixelExpressiveIconButton(Icons.Rounded.LinkOff, stringResource(R.string.mathcad_disconnect_wires), scheme.tertiary, it, size = 38.dp, iconSize = 19.dp)
             }
             PixelExpressiveIconButton(Icons.Rounded.Delete, stringResource(R.string.cd_delete_formula), scheme.error, onDelete, size = 38.dp, iconSize = 19.dp)
         }
@@ -142,6 +148,9 @@ fun FormulaContextMenu(
         SlotActions(tint, onCopySlot, onPasteSlot)
         onPlot?.let {
             MenuIcon(Icons.AutoMirrored.Outlined.ShowChart, stringResource(R.string.cd_plot_graph), tint, it)
+        }
+        onDisconnectWires?.let {
+            MenuIcon(Icons.Outlined.LinkOff, stringResource(R.string.mathcad_disconnect_wires), tint, it)
         }
         MenuIcon(Icons.Outlined.Delete, stringResource(R.string.cd_delete_formula), danger, onDelete)
     }
@@ -187,6 +196,7 @@ fun SystemContextMenu(
     onUngroup: () -> Unit,
     onAddEquation: () -> Unit,
     onPlot: (() -> Unit)? = null,
+    onDisconnectWires: (() -> Unit)? = null,
     /** Present only when the long press landed on a specific equation row. */
     onCopySlot: (() -> Unit)? = null,
     onPasteSlot: (() -> Unit)? = null,
@@ -206,6 +216,9 @@ fun SystemContextMenu(
             PixelExpressiveIconButton(Icons.Rounded.Add, stringResource(R.string.cd_system_add), scheme.onSurface, onAddEquation, size = 38.dp, iconSize = 19.dp)
             onPlot?.let {
                 PixelExpressiveIconButton(Icons.AutoMirrored.Rounded.ShowChart, stringResource(R.string.cd_plot_graph), scheme.primary, it, size = 38.dp, iconSize = 19.dp)
+            }
+            onDisconnectWires?.let {
+                PixelExpressiveIconButton(Icons.Rounded.LinkOff, stringResource(R.string.mathcad_disconnect_wires), scheme.tertiary, it, size = 38.dp, iconSize = 19.dp)
             }
             SlotActions(scheme.onSurface, onCopySlot, onPasteSlot, pixel = true)
         }
@@ -232,6 +245,9 @@ fun SystemContextMenu(
         MenuIcon(Icons.Outlined.Add, stringResource(R.string.cd_system_add), tint, onAddEquation)
         onPlot?.let {
             MenuIcon(Icons.AutoMirrored.Outlined.ShowChart, stringResource(R.string.cd_plot_graph), tint, it)
+        }
+        onDisconnectWires?.let {
+            MenuIcon(Icons.Outlined.LinkOff, stringResource(R.string.mathcad_disconnect_wires), tint, it)
         }
         SlotActions(tint, onCopySlot, onPasteSlot)
     }

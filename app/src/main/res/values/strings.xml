@@ -207,5 +207,6 @@
     <string name="mathcad_note_default">Note</string>
     <string name="mathcad_edit_note">Edit note</string>
     <string name="mathcad_delete_note">Delete note</string>
+    <string name="mathcad_disconnect_wires">Disconnect block</string>
     <string name="mathcad_live_badge">Live</string>
 </resources>

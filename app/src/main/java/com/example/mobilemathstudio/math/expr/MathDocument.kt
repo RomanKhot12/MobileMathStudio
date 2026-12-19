@@ -2,6 +2,8 @@ package com.example.mobilemathstudio.math.expr
 
 import java.util.UUID
 
+enum class MatrixBracket { Paren, Square, Bar }
+
 /**
  * Structured math AST for LaTeX-like on-canvas rendering.
  * Empty [Hole] nodes render as dashed input boxes.
@@ -15,6 +17,13 @@ sealed class MathNode {
     data class Subscript(val base: MathNode, val sub: MathNode) : MathNode()
     data class Root(val index: MathNode?, val radicand: MathNode) : MathNode()
     data class Parens(val inner: MathNode) : MathNode()
+    /** Complex conjugate bar: `\overline{z}` / `\bar{z}`. */
+    data class Overline(val inner: MathNode) : MathNode()
+    /** 2D matrix / determinant: `\begin{pmatrix}...\end{pmatrix}`, `bmatrix`, `vmatrix`. */
+    data class Matrix(
+        val rows: List<List<MathNode>>,
+        val bracket: MatrixBracket = MatrixBracket.Paren,
+    ) : MathNode()
 }
 
 /** Cursor path: list of child indices from root Row into nested nodes. */
@@ -64,7 +73,9 @@ fun linearize(node: MathNode): String = when (node) {
     is MathNode.Fraction -> "(${linearize(node.num)})/(${linearize(node.den)})"
     is MathNode.Power -> {
         val rawBase = linearize(node.base)
-        val b = if (rawBase.length <= 1 || rawBase.lowercase() in LINEAR_FN_BASES) rawBase else "($rawBase)"
+        val isOperatorSub = node.base is MathNode.Subscript &&
+            linearize(node.base.base).trim() in setOf("∫", "Σ", "∏")
+        val b = if (rawBase.length <= 1 || rawBase.lowercase() in LINEAR_FN_BASES || isOperatorSub) rawBase else "($rawBase)"
         val e = linearize(node.exp)
         "$b^($e)"
     }
@@ -82,6 +93,13 @@ fun linearize(node: MathNode): String = when (node) {
         }
     }
     is MathNode.Parens -> "(${linearize(node.inner)})"
+    is MathNode.Overline -> "conj(${linearize(node.inner)})"
+    is MathNode.Matrix -> {
+        val body = node.rows.joinToString(", ", "[", "]") { row ->
+            row.joinToString(", ", "[", "]") { linearize(it).trim() }
+        }
+        if (node.bracket == MatrixBracket.Bar) "det($body)" else body
+    }
 }
 
 object MathEditor {
@@ -474,6 +492,19 @@ object MathEditor {
             val inner = pruneRange(node.inner, path + 0, doc, range) ?: MathNode.Hole()
             if (slotBlank(inner)) MathNode.Parens(MathNode.Hole()) else MathNode.Parens(inner)
         }
+        is MathNode.Overline -> {
+            val inner = pruneRange(node.inner, path + 0, doc, range) ?: MathNode.Hole()
+            if (slotBlank(inner)) MathNode.Overline(MathNode.Hole()) else MathNode.Overline(inner)
+        }
+        is MathNode.Matrix -> {
+            val cols = node.rows.firstOrNull()?.size ?: 1
+            val prunedRows = node.rows.mapIndexed { r, row ->
+                row.mapIndexed { c, cell ->
+                    pruneRange(cell, path + (r * cols + c), doc, range) ?: MathNode.Hole()
+                }
+            }
+            node.copy(rows = prunedRows)
+        }
     }
 
     fun moveCaret(doc: MathDocument, delta: Int): MathDocument {
@@ -848,6 +879,14 @@ object MathEditor {
             caretAtEndOfBase(node.radicand, path + radIdx)
         }
         is MathNode.Parens -> caretAtEndOfBase(node.inner, path + 0)
+        is MathNode.Overline -> caretAtEndOfBase(node.inner, path + 0)
+        is MathNode.Matrix -> {
+            val lastRow = node.rows.lastIndex.coerceAtLeast(0)
+            val cols = node.rows.firstOrNull()?.size ?: 1
+            val lastCol = (node.rows.getOrNull(lastRow)?.lastIndex ?: 0).coerceAtLeast(0)
+            val cell = node.rows.getOrNull(lastRow)?.getOrNull(lastCol) ?: MathNode.Hole()
+            caretAtEndOfBase(cell, path + (lastRow * cols + lastCol))
+        }
     }
 
     private fun isPlainText(node: MathNode): Boolean = when (node) {
@@ -927,6 +966,13 @@ object MathEditor {
                 collectHoles(node.radicand, path + radIdx, out)
             }
             is MathNode.Parens -> collectHoles(node.inner, path + 0, out)
+            is MathNode.Overline -> collectHoles(node.inner, path + 0, out)
+            is MathNode.Matrix -> {
+                val cols = node.rows.firstOrNull()?.size ?: 1
+                node.rows.forEachIndexed { r, row ->
+                    row.forEachIndexed { c, cell -> collectHoles(cell, path + (r * cols + c), out) }
+                }
+            }
         }
     }
 
@@ -973,6 +1019,15 @@ object MathEditor {
         is MathNode.Parens -> {
             val inner = collapseNode(node.inner)
             if (linearize(inner).isBlank()) MathNode.Hole() else MathNode.Parens(inner)
+        }
+        is MathNode.Overline -> {
+            val inner = collapseNode(node.inner)
+            if (linearize(inner).isBlank()) MathNode.Hole() else MathNode.Overline(inner)
+        }
+        is MathNode.Matrix -> {
+            val collapsedRows = node.rows.map { row -> row.map { collapseNode(it) } }
+            if (collapsedRows.all { row -> row.all { linearize(it).isBlank() } }) MathNode.Hole()
+            else node.copy(rows = collapsedRows)
         }
     }
 
@@ -1214,6 +1269,11 @@ object MathEditor {
             val inner = consolidateNode(node.inner)
             if (inner is MathNode.Hole) inner else MathNode.Parens(inner)
         }
+        is MathNode.Overline -> {
+            val inner = consolidateNode(node.inner)
+            if (inner is MathNode.Hole) inner else MathNode.Overline(inner)
+        }
+        is MathNode.Matrix -> node.copy(rows = node.rows.map { row -> row.map { consolidateNode(it) } })
     }
 
     private fun clampCaret(root: MathNode.Row, caret: MathCaret): MathDocument {
@@ -1255,6 +1315,16 @@ object MathEditor {
                 node.index?.let { lastEditableCaret(it, path + 0)?.let { caret -> return caret } }
             }
             is MathNode.Parens -> lastEditableCaret(node.inner, path + 0)?.let { return it }
+            is MathNode.Overline -> lastEditableCaret(node.inner, path + 0)?.let { return it }
+            is MathNode.Matrix -> {
+                val cols = node.rows.firstOrNull()?.size ?: 1
+                for (r in node.rows.indices.reversed()) {
+                    val row = node.rows[r]
+                    for (c in row.indices.reversed()) {
+                        lastEditableCaret(row[c], path + (r * cols + c))?.let { return it }
+                    }
+                }
+            }
         }
         return null
     }
@@ -1301,6 +1371,15 @@ object MathEditor {
                 findFirstHole(node.radicand, basePath + radIdx)?.let { return it }
             }
             is MathNode.Parens -> findFirstHole(node.inner, basePath + 0)?.let { return it }
+            is MathNode.Overline -> findFirstHole(node.inner, basePath + 0)?.let { return it }
+            is MathNode.Matrix -> {
+                val cols = node.rows.firstOrNull()?.size ?: 1
+                node.rows.forEachIndexed { r, row ->
+                    row.forEachIndexed { c, cell ->
+                        findFirstHole(cell, basePath + (r * cols + c))?.let { return it }
+                    }
+                }
+            }
         }
         return null
     }
@@ -1332,6 +1411,13 @@ object MathEditor {
                 collectLeaves(node.radicand, path + if (node.index == null) 0 else 1, out)
             }
             is MathNode.Parens -> collectLeaves(node.inner, path + 0, out)
+            is MathNode.Overline -> collectLeaves(node.inner, path + 0, out)
+            is MathNode.Matrix -> {
+                val cols = node.rows.firstOrNull()?.size ?: 1
+                node.rows.forEachIndexed { r, row ->
+                    row.forEachIndexed { c, cell -> collectLeaves(cell, path + (r * cols + c), out) }
+                }
+            }
         }
     }
 
@@ -1371,6 +1457,15 @@ object MathEditor {
                 findHole(node.radicand, id, path + radIdx)?.let { return it }
             }
             is MathNode.Parens -> findHole(node.inner, id, path + 0)?.let { return it }
+            is MathNode.Overline -> findHole(node.inner, id, path + 0)?.let { return it }
+            is MathNode.Matrix -> {
+                val cols = node.rows.firstOrNull()?.size ?: 1
+                node.rows.forEachIndexed { r, row ->
+                    row.forEachIndexed { c, cell ->
+                        findHole(cell, id, path + (r * cols + c))?.let { return it }
+                    }
+                }
+            }
             is MathNode.Text -> Unit
         }
         return null
@@ -1406,6 +1501,13 @@ object MathEditor {
                     }
                 }
                 is MathNode.Parens -> if (idx == 0) node.inner else return null
+                is MathNode.Overline -> if (idx == 0) node.inner else return null
+                is MathNode.Matrix -> {
+                    val cols = node.rows.firstOrNull()?.size ?: 1
+                    val r = idx / cols
+                    val c = idx % cols
+                    node.rows.getOrNull(r)?.getOrNull(c) ?: return null
+                }
                 else -> return null
             }
         }
@@ -1447,6 +1549,21 @@ object MathEditor {
                 }
             }
             is MathNode.Parens -> if (idx == 0) root.copy(inner = replaceAt(root.inner, rest, replacement)) else root
+            is MathNode.Overline -> if (idx == 0) root.copy(inner = replaceAt(root.inner, rest, replacement)) else root
+            is MathNode.Matrix -> {
+                val cols = root.rows.firstOrNull()?.size ?: 1
+                val r = idx / cols
+                val c = idx % cols
+                if (r !in root.rows.indices || c !in root.rows[r].indices) root
+                else root.copy(
+                    rows = root.rows.mapIndexed { ri, row ->
+                        if (ri != r) row
+                        else row.mapIndexed { ci, cell ->
+                            if (ci != c) cell else replaceAt(cell, rest, replacement)
+                        }
+                    },
+                )
+            }
             else -> replacement
         }
     }

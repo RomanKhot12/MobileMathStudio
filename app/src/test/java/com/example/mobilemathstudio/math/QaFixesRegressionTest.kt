@@ -365,5 +365,7 @@ class QaFixesRegressionTest {
         is MathNode.Subscript -> containsHole(node.base) || containsHole(node.sub)
         is MathNode.Root -> (node.index?.let(::containsHole) == true) || containsHole(node.radicand)
         is MathNode.Parens -> containsHole(node.inner)
+        is MathNode.Overline -> containsHole(node.inner)
+        is MathNode.Matrix -> node.rows.any { row -> row.any(::containsHole) }
     }
 }

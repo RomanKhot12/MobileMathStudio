@@ -75,6 +75,9 @@ object AnswerMath {
      * equals sign — `121/9 = 13 4/9`.
      */
     fun document(value: String, mixed: Boolean): MathDocument {
+        parseMatrixAnswer(value)?.let { matrix ->
+            return MathDocument(root = MathNode.Row(listOf(matrix)))
+        }
         val nodes = mutableListOf<MathNode>()
         nodes += valueNodes(value)
         if (mixed) {
@@ -84,6 +87,32 @@ object AnswerMath {
             }
         }
         return MathDocument(root = MathNode.Row(nodes))
+    }
+
+    /** Renders `[[4, -2], [10, -4]]` as a real 2D parenthesized matrix in the answer plate. */
+    private fun parseMatrixAnswer(raw: String): MathNode.Matrix? {
+        val s = raw.trim()
+        if (!s.startsWith("[[") || !s.endsWith("]]")) return null
+        val inner = s.substring(1, s.length - 1).trim()
+        val rows = mutableListOf<List<MathNode>>()
+        var i = 0
+        while (i < inner.length) {
+            while (i < inner.length && (inner[i] == ',' || inner[i].isWhitespace())) i++
+            if (i >= inner.length) break
+            if (inner[i] != '[') return null
+            val close = inner.indexOf(']', i + 1)
+            if (close < 0) return null
+            val cells = inner.substring(i + 1, close).split(',').map { cell ->
+                val trimmed = cell.trim()
+                val cellNodes = valueNodes(trimmed)
+                if (cellNodes.size == 1) cellNodes.first() else MathNode.Row(cellNodes)
+            }
+            if (cells.isEmpty()) return null
+            rows += cells
+            i = close + 1
+        }
+        if (rows.isEmpty()) return null
+        return MathNode.Matrix(rows = rows, bracket = com.example.mobilemathstudio.math.expr.MatrixBracket.Paren)
     }
 
     private val SUBSCRIPT_LABEL = Regex("""^([A-Za-z])_\{?([A-Za-z0-9]+)\}?$""")

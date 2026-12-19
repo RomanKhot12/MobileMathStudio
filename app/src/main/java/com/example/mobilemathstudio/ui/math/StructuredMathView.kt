@@ -8,7 +8,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -474,6 +476,111 @@ private fun MathNodeView(
                     fontFamily = FontFamily.Serif,
                     modifier = Modifier.alignByBaseline().padding(start = 1.5.dp),
                 )
+            }
+        }
+        is MathNode.Overline -> {
+            // Complex conjugate bar drawn cleanly above the inner expression.
+            SlotBox(
+                node = node.inner,
+                path = path + 0,
+                fontSize = fontSize,
+                scope = scope,
+                modifier = Modifier
+                    .padding(top = 3.dp)
+                    .drawBehind {
+                        val stroke = 1.35.dp.toPx()
+                        drawLine(
+                            color = scope.textColor,
+                            start = Offset(0f, stroke * 0.6f),
+                            end = Offset(size.width, stroke * 0.6f),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                    },
+            )
+        }
+        is MathNode.Matrix -> {
+            val cols = node.rows.firstOrNull()?.size ?: 1
+            val cellFont = fontSize * 0.85f
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .height(IntrinsicSize.Min)
+                    .padding(horizontal = 2.dp),
+            ) {
+                MatrixBracketGlyph(
+                    bracket = node.bracket,
+                    left = true,
+                    color = scope.textColor,
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                ) {
+                    node.rows.forEachIndexed { r, row ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            row.forEachIndexed { c, cell ->
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.widthIn(min = 18.dp),
+                                ) {
+                                    SlotBox(cell, path + (r * cols + c), cellFont, scope)
+                                }
+                            }
+                        }
+                    }
+                }
+                MatrixBracketGlyph(
+                    bracket = node.bracket,
+                    left = false,
+                    color = scope.textColor,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MatrixBracketGlyph(
+    bracket: com.example.mobilemathstudio.math.expr.MatrixBracket,
+    left: Boolean,
+    color: Color,
+) {
+    Canvas(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(if (bracket == com.example.mobilemathstudio.math.expr.MatrixBracket.Bar) 4.dp else 7.dp),
+    ) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.5.dp.toPx()
+        when (bracket) {
+            com.example.mobilemathstudio.math.expr.MatrixBracket.Bar -> {
+                val x = w * 0.5f
+                drawLine(color, Offset(x, stroke), Offset(x, h - stroke), strokeWidth = stroke, cap = StrokeCap.Round)
+            }
+            com.example.mobilemathstudio.math.expr.MatrixBracket.Square -> {
+                val x = if (left) stroke else w - stroke
+                val tipX = if (left) w - stroke else stroke
+                drawLine(color, Offset(x, stroke), Offset(x, h - stroke), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(color, Offset(x, stroke), Offset(tipX, stroke), strokeWidth = stroke, cap = StrokeCap.Round)
+                drawLine(color, Offset(x, h - stroke), Offset(tipX, h - stroke), strokeWidth = stroke, cap = StrokeCap.Round)
+            }
+            com.example.mobilemathstudio.math.expr.MatrixBracket.Paren -> {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    if (left) {
+                        moveTo(w - stroke, stroke)
+                        quadraticTo(stroke, h * 0.5f, w - stroke, h - stroke)
+                    } else {
+                        moveTo(stroke, stroke)
+                        quadraticTo(w - stroke, h * 0.5f, stroke, h - stroke)
+                    }
+                }
+                drawPath(path, color = color, style = Stroke(width = stroke, cap = StrokeCap.Round))
             }
         }
     }

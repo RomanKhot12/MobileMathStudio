@@ -281,5 +281,7 @@ class TemplateCleanupTest {
         is MathNode.Subscript -> holeCount(node.base) + holeCount(node.sub)
         is MathNode.Root -> holeCount(node.radicand) + (node.index?.let { holeCount(it) } ?: 0)
         is MathNode.Parens -> holeCount(node.inner)
+        is MathNode.Overline -> holeCount(node.inner)
+        is MathNode.Matrix -> node.rows.sumOf { row -> row.sumOf { holeCount(it) } }
     }
 }

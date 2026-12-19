@@ -21,7 +21,9 @@ import com.example.mobilemathstudio.math.MathEngine
 import com.example.mobilemathstudio.settings.NumberDomain
 import com.example.mobilemathstudio.math.SolveOutcome
 import com.example.mobilemathstudio.math.SymjaEngine
+import com.example.mobilemathstudio.math.worksheet.CellWire
 import com.example.mobilemathstudio.math.worksheet.WorksheetEngine
+import com.example.mobilemathstudio.math.worksheet.WorksheetWiring
 import com.example.mobilemathstudio.math.expr.MathDocument
 import com.example.mobilemathstudio.math.expr.MathEditor
 import com.example.mobilemathstudio.math.expr.MathRange
@@ -193,6 +195,14 @@ class TypeCanvasState {
     var worksheetGraphExprs by mutableStateOf<Map<String, List<String>>>(emptyMap())
         private set
 
+    /** Node-wiring edges between blocks in Experimental MathCAD mode. */
+    var wires by mutableStateOf<List<CellWire>>(emptyList())
+        private set
+
+    /** Block edge currently highlighted for snap-to-wire while dragging in MathCAD mode. */
+    var armedWireTargetId by mutableStateOf<String?>(null)
+        private set
+
     val hasFocus: Boolean
         get() = focusedId != null
 
@@ -277,11 +287,21 @@ class TypeCanvasState {
 
     fun sizeOf(id: String): Size = cellSizes[id] ?: DEFAULT_CELL_SIZE
 
-    fun restore(cells: List<InputCell>, pan: Offset, zoom: Float = 1f) {
+    fun restore(
+        cells: List<InputCell>,
+        pan: Offset,
+        zoom: Float = 1f,
+        wires: List<CellWire> = emptyList(),
+    ) {
         this.cells = cells.map { it.sanitized() }
+        val liveIds = this.cells.mapTo(HashSet()) { it.id }
+        this.wires = wires
+            .map { it.normalized() }
+            .filter { it.fromId != it.toId && it.fromId in liveIds && it.toId in liveIds }
+            .distinct()
         this.pan = pan.sanitized()
         this.zoom = (zoom.takeIf { it.isFinite() } ?: 1f).coerceIn(MIN_ZOOM, MAX_ZOOM)
-        cellSizes.keys.retainAll(cells.mapTo(HashSet()) { it.id })
+        cellSizes.keys.retainAll(liveIds)
         focusedId = null
         menuCellId = null
         menuSlot = null
@@ -289,6 +309,7 @@ class TypeCanvasState {
         dropTarget = null
         graphPickId = null
         graphDropId = null
+        armedWireTargetId = null
         past = emptyList()
         future = emptyList()
         canUndo = false
@@ -653,6 +674,8 @@ class TypeCanvasState {
         if (cells.isEmpty()) return
         commitEdit {
             cells = emptyList()
+            wires = emptyList()
+            armedWireTargetId = null
             focusedId = null
             menuCellId = null
             menuSlot = null
@@ -731,6 +754,8 @@ class TypeCanvasState {
             if (dropTarget?.cellId == id) dropTarget = null
             if (selectionCellId == id) clearSelection()
             if (graphPickId == id) graphPickId = null
+            if (armedWireTargetId == id) armedWireTargetId = null
+            wires = wires.filterNot { it.touches(id) }
             cells = cells.map { cell ->
                 if (cell.kind != CellKind.Graph) cell
                 else {
@@ -881,6 +906,7 @@ class TypeCanvasState {
         draggingCellId = id
         dropTarget = null
         graphDropId = null
+        armedWireTargetId = null
     }
 
     /** Abandons an in-flight drag without inserting anything (e.g. pinch takes over). */
@@ -888,6 +914,7 @@ class TypeCanvasState {
         draggingCellId = null
         dropTarget = null
         graphDropId = null
+        armedWireTargetId = null
     }
 
     /** Arms (or disarms) slot insertion while the finger is still down. */
@@ -899,17 +926,53 @@ class TypeCanvasState {
         if (graphDropId != graphId) graphDropId = graphId
     }
 
+    fun armWireTarget(targetId: String?) {
+        if (armedWireTargetId != targetId) armedWireTargetId = targetId
+    }
+
+    fun connectWire(a: String, b: String) {
+        if (a == b) return
+        val edge = CellWire(a, b).normalized()
+        if (edge in wires) return
+        wires = wires + edge
+    }
+
+    fun disconnectWire(wire: CellWire) {
+        val norm = wire.normalized()
+        wires = wires.filterNot { it.normalized() == norm }
+    }
+
+    fun disconnectAllWiresFor(cellId: String) {
+        wires = wires.filterNot { it.touches(cellId) }
+        dismissMenu()
+        dismissAllSystemMenus()
+    }
+
+    fun hasWires(cellId: String): Boolean = wires.any { it.touches(cellId) }
+
+    fun wireColorIndex(cellId: String): Int? =
+        if (!mathCadMode) null else WorksheetWiring.groupColorIndex(cellId, wires)
+
+    /** World bounding rect for a cell (position + measured size * scale). */
+    fun worldRectOf(id: String): Rect? {
+        val cell = cells.firstOrNull { it.id == id } ?: return null
+        val sz = sizeOf(id) * cell.scale
+        return Rect(cell.position, sz)
+    }
+
     /**
-     * Releases the drag: links onto a graph, inserts into an armed slot, or
-     * leaves the block where the finger let go.
+     * Releases the drag: links onto a graph, inserts into an armed slot, connects a MathCAD
+     * node wire when edges are close, or leaves the block where the finger let go.
      */
     fun endDrag(): Boolean {
         val source = draggingCellId
         val target = dropTarget
         val graphTarget = graphDropId
+        val wireTarget = armedWireTargetId
         draggingCellId = null
         dropTarget = null
         graphDropId = null
+        armedWireTargetId = null
         if (source != null && graphTarget != null && canLinkToGraph(source, graphTarget)) {
             addGraphSource(graphTarget, source)
             return true
@@ -921,6 +984,10 @@ class TypeCanvasState {
             cells = cells.map { cell ->
                 if (cell.id == source) cell.copy(position = maybeSnap(cell.position)) else cell
             }
+        }
+        if (source != null && mathCadMode && wireTarget != null) {
+            connectWire(source, wireTarget)
+            return true
         }
         return false
     }
@@ -1271,11 +1338,12 @@ class TypeCanvasState {
                     )
                 }
             }
+        val liveWires = wires
         solvingIds = solvingIds + targetId
         try {
             val single = CasWorker.run {
                 CrashGuard.run<WorksheetEngine.SingleCellResult?>(null) {
-                    WorksheetEngine.evaluateCell(targetId, inputs, domain)
+                    WorksheetEngine.evaluateCell(targetId, inputs, domain, liveWires)
                 }
             } ?: return
             val resolved = CasWorker.run {

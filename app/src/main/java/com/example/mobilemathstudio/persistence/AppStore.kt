@@ -24,6 +24,7 @@ import com.example.mobilemathstudio.ui.canvas.ImageState
 import com.example.mobilemathstudio.ui.canvas.InputCell
 import com.example.mobilemathstudio.ui.canvas.NoteState
 import com.example.mobilemathstudio.math.graph.GraphViewport
+import com.example.mobilemathstudio.math.worksheet.CellWire
 import com.example.mobilemathstudio.ui.screens.CanvasItem
 import com.example.mobilemathstudio.ui.theme.WindowsAccentBlue
 import org.json.JSONArray
@@ -35,6 +36,7 @@ data class PersistedCanvas(
     val panX: Float = 0f,
     val panY: Float = 0f,
     val zoom: Float = 1f,
+    val wires: List<CellWire> = emptyList(),
 )
 
 data class WorkspaceSnapshot(
@@ -228,6 +230,11 @@ class AppStore(context: Context) {
                         .put("zoom", c.zoom.toDouble())
                         .put("cells", JSONArray().also { ja ->
                             c.cells.forEach { cell -> ja.put(cellToJson(cell)) }
+                        })
+                        .put("wires", JSONArray().also { wa ->
+                            c.wires.forEach { w ->
+                                wa.put(JSONObject().put("a", w.fromId).put("b", w.toId))
+                            }
                         }),
                 )
             }
@@ -243,6 +250,13 @@ class AppStore(context: Context) {
                 for (j in 0 until cellsArr.length()) {
                     cells += cellFromJson(cellsArr.getJSONObject(j))
                 }
+                val wiresArr = o.optJSONArray("wires") ?: JSONArray()
+                val wires = (0 until wiresArr.length()).mapNotNull { wi ->
+                    val wo = wiresArr.optJSONObject(wi) ?: return@mapNotNull null
+                    val a = wo.optString("a", "")
+                    val b = wo.optString("b", "")
+                    if (a.isNotEmpty() && b.isNotEmpty() && a != b) CellWire(a, b).normalized() else null
+                }
                 out += PersistedCanvas(
                     item = CanvasItem(
                         id = o.getString("id"),
@@ -254,6 +268,7 @@ class AppStore(context: Context) {
                     panX = o.optDouble("panX", 0.0).toFloat(),
                     panY = o.optDouble("panY", 0.0).toFloat(),
                     zoom = o.optDouble("zoom", 1.0).toFloat(),
+                    wires = wires,
                 )
             }
             return out
@@ -370,6 +385,17 @@ class AppStore(context: Context) {
                 .put("rad", nodeToJson(node.radicand))
                 .put("idx", node.index?.let { nodeToJson(it) })
             is MathNode.Parens -> JSONObject().put("t", "par").put("i", nodeToJson(node.inner))
+            is MathNode.Overline -> JSONObject().put("t", "bar").put("i", nodeToJson(node.inner))
+            is MathNode.Matrix -> JSONObject().put("t", "mat")
+                .put("b", node.bracket.name)
+                .put(
+                    "r",
+                    JSONArray().also { rowsArr ->
+                        node.rows.forEach { row ->
+                            rowsArr.put(JSONArray().also { rowArr -> row.forEach { rowArr.put(nodeToJson(it)) } })
+                        }
+                    },
+                )
         }
 
         fun nodeFromJson(o: JSONObject): MathNode = when (o.optString("t")) {
@@ -397,6 +423,18 @@ class AppStore(context: Context) {
                 radicand = nodeFromJson(o.getJSONObject("rad")),
             )
             "par" -> MathNode.Parens(nodeFromJson(o.getJSONObject("i")))
+            "bar" -> MathNode.Overline(nodeFromJson(o.getJSONObject("i")))
+            "mat" -> {
+                val bracket = runCatching {
+                    com.example.mobilemathstudio.math.expr.MatrixBracket.valueOf(o.optString("b", "Paren"))
+                }.getOrDefault(com.example.mobilemathstudio.math.expr.MatrixBracket.Paren)
+                val rowsArr = o.optJSONArray("r") ?: JSONArray()
+                val rows = (0 until rowsArr.length()).map { ri ->
+                    val rArr = rowsArr.getJSONArray(ri)
+                    (0 until rArr.length()).map { ci -> nodeFromJson(rArr.getJSONObject(ci)) }
+                }.ifEmpty { listOf(listOf(MathNode.Hole())) }
+                MathNode.Matrix(rows = rows, bracket = bracket)
+            }
             else -> MathNode.Hole()
         }
 

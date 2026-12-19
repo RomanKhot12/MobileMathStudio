@@ -263,7 +263,41 @@ object SymjaEngine {
         }
 
         val det = e.evaluate("Simplify(Det({${matrixRows.joinToString(",")}}))") ?: return null
-        if (det.isZero) return null // singular / dependent / inconsistent → let Solve handle Info message
+        if (det.isZero) {
+            // System IS linear and square with det == 0: never fall through to Newton grid points!
+            val aRankExpr = e.evaluate("MatrixRank({${matrixRows.joinToString(",")}})")
+            val augRows = matrixRows.indices.map { idx ->
+                val inner = matrixRows[idx].removePrefix("{").removeSuffix("}")
+                "{$inner,${rhsEntries[idx]}}"
+            }
+            val augRankExpr = e.evaluate("MatrixRank({${augRows.joinToString(",")}})")
+            val rA = aRankExpr?.toIntDefault(-1) ?: -1
+            val rAug = augRankExpr?.toIntDefault(-1) ?: -1
+            if (rA >= 0 && rAug > rA) {
+                return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+            }
+            // Consistent dependent linear system → infinitely many solutions!
+            // Try symbolic parametric form from Symja Solve (e.g. `x = 4 - 2y`), else explicit Info.
+            val eqList = symjaEqs.joinToString(",")
+            val varList = vars.joinToString(",")
+            val depSolved = runCatching { e.evaluate("Solve({$eqList},{$varList})") }.getOrNull()
+            val depSets = formatMultiVarSolutions(depSolved)
+            val paramLines = depSets.firstOrNull()?.mapNotNull { (name, value) ->
+                val rhsText = value.toString().lowercase()
+                // Reject self-referential `x = ... x ...`, allow dependent `x = 4 - 2y`.
+                if (Regex("""(?<![a-z0-9])${Regex.escape(name.lowercase())}(?![a-z0-9])""").containsMatchIn(rhsText)) {
+                    null
+                } else {
+                    "${decodeSubscripts(name)} = ${decodeSubscripts(shownValue(value))}"
+                }
+            }.orEmpty()
+            return if (paramLines.isNotEmpty()) {
+                val lines = paramLines + SolveMessages.INFINITELY_MANY
+                SolveOutcome.Solutions(exactLines = lines, decimalLines = null, latex = lines.joinToString(", "))
+            } else {
+                SolveOutcome.Info(SolveMessages.INFINITELY_MANY)
+            }
+        }
 
         val sol = e.evaluate("Simplify(LinearSolve({${matrixRows.joinToString(",")}},{${rhsEntries.joinToString(",")}}))")
             ?: return null
@@ -825,6 +859,7 @@ object SymjaEngine {
             .replace("arctan(", "ArcTan(")
             .replace("log(", "Log(10,")
             .replace("ln(", "Log(")
+            .replace("conj(", "Conjugate(")
             .replace(" ", "")
         // Bare radicals (√55, √x) need explicit grouping or Symja reads "Sqrt55".
         s = BARE_ROOT.replace(s) { m -> "Sqrt(${m.groupValues[1]})" }
@@ -1143,6 +1178,145 @@ object SymjaEngine {
             .replace(Regex("""\bI\s*\*\s*1\b"""), "I")
         s = s.replace(Regex("""\bI\b"""), "i")
         return s
+    }
+
+    /**
+     * Evaluates a direct Symja calculus/series command (`D`, `Integrate`, `Limit`, `Sum`, `Product`).
+     * Works identically regardless of Imaginary Numbers toggle — never wraps real calculus in `Re()+Im()i`.
+     */
+    fun evaluateSymbolicCommand(symjaCommand: String): SolveOutcome? = synchronized(lock) {
+        runCatching {
+            val e = eval()
+            val result = e.evaluate(symjaCommand) ?: return@runCatching null
+            val rawStr = result.toString()
+            if (rawStr == "Null" || rawStr.startsWith("Integrate(") ||
+                rawStr.startsWith("Limit(") || rawStr.startsWith("Sum(") ||
+                rawStr.startsWith("Product(") || rawStr.startsWith("D(")
+            ) {
+                return@runCatching null
+            }
+            val exact = decodeSubscripts(prettyCalculus(result))
+            val dec = runCatching {
+                val n = e.evaluate("N($result)")
+                if (n != null && !n.isAST && !n.isSymbol) formatDecimal(n) else null
+            }.getOrNull()
+            SolveOutcome.Value(
+                exact = exact,
+                decimal = dec?.takeIf { it != exact },
+                latex = exact,
+            )
+        }.getOrNull()
+    }
+
+    private fun prettyCalculus(expr: IExpr): String {
+        val base = shownValue(expr)
+        return base
+            .replace("Sin(", "sin(")
+            .replace("Cos(", "cos(")
+            .replace("Tan(", "tan(")
+            .replace("Cot(", "cot(")
+            .replace("Log(", "ln(")
+            .replace("ArcSin(", "arcsin(")
+            .replace("ArcCos(", "arccos(")
+            .replace("ArcTan(", "arctan(")
+            .replace(Regex("""(\d)\*([A-Za-zπ])"""), "$1$2")
+            .replace("*", "·")
+    }
+
+    /** Evaluates symbolic/complex matrix expressions via Symja `Det` and `Dot`. */
+    fun evaluateMatrix(raw: String): SolveOutcome? = synchronized(lock) {
+        runCatching {
+            val e = eval()
+            var symja = raw
+                .replace("[", "{")
+                .replace("]", "}")
+                .replace(Regex("""(?i)\bdet\s*\("""), "Det(")
+                .replace("}*{", "}. {")
+                .replace("} {", "}. {")
+                .replace("}. {", "}.{")
+            symja = prepareUserInput(encodeSubscripts(symja))
+            val res = e.evaluate("Simplify($symja)") ?: return@runCatching null
+            if (res.isList && res.size() > 1 && res.getAt(1).isList) {
+                val rows = (1 until res.size()).map { r ->
+                    val row = res.getAt(r)
+                    (1 until row.size()).joinToString(", ", "[", "]") { c ->
+                        decodeSubscripts(algebraicForm(row.getAt(c)))
+                    }
+                }
+                val exact = rows.joinToString(", ", "[", "]")
+                return@runCatching SolveOutcome.Value(exact = exact, decimal = null, latex = exact)
+            }
+            val exact = decodeSubscripts(algebraicForm(res))
+            val dec = complexDecimal(res)
+            SolveOutcome.Value(exact = exact, decimal = dec?.takeIf { it != exact }, latex = exact)
+        }.getOrNull()
+    }
+
+    /**
+     * Solves equations containing complex conjugation (`z + 2*conj(z) = 6 + 3i`) by writing
+     * `z = a + b*I` (`a, b ∈ ℝ`) and solving the resulting 2×2 real system for `(a, b)`.
+     */
+    fun solveConjugateEquation(raw: String, complex: Boolean): SolveOutcome = synchronized(lock) {
+        runCatching {
+            val e = eval()
+            val encoded = encodeSubscripts(raw)
+            val prepared = prepareUserInput(encoded)
+            val symjaEq = toSymjaInput(CasSolver.rationalizeDecimalLiterals(prepared))
+            val parts = symjaEq.split("==")
+            if (parts.size != 2) return@runCatching SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+            val unknowns = MathEngine.collectUnknowns(prepared)
+                .filter { it.lowercase() != "conj" && it.lowercase() != "conjugate" }
+            val variable = unknowns.singleOrNull() ?: "z"
+            val reVar = "qrevarq"
+            val imVar = "qimvarq"
+            val diff = "(${parts[0]})-(${parts[1]})"
+            val sub = "ReplaceAll($diff, $variable -> ($reVar + I*$imVar))"
+            val reEq = e.evaluate("Simplify(ComplexExpand(Re($sub)))") ?: return@runCatching SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+            val imEq = e.evaluate("Simplify(ComplexExpand(Im($sub)))") ?: return@runCatching SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+            val sol = e.evaluate("Solve({$reEq == 0, $imEq == 0}, {$reVar, $imVar})") ?: return@runCatching SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+            val sets = formatMultiVarSolutions(sol)
+            val displayVar = decodeSubscripts(variable)
+            val exactLines = mutableListOf<String>()
+            val decimalLines = mutableListOf<String>()
+            for (set in sets) {
+                val map = set.associate { it.first.lowercase() to it.second }
+                val aExpr = map[reVar] ?: continue
+                val bExpr = map[imVar] ?: continue
+                val combined = e.evaluate("Simplify(($aExpr) + I*($bExpr))") ?: continue
+                if (!complex && !isRealSolution(combined)) continue
+                val shown = decodeSubscripts(algebraicForm(combined))
+                val dec = decodeSubscripts(complexDecimal(combined) ?: shown)
+                exactLines += "$displayVar = $shown"
+                decimalLines += "$displayVar = $dec"
+            }
+            if (exactLines.isEmpty()) {
+                SolveOutcome.Info(if (!complex) SolveMessages.NO_REAL else SolveMessages.NO_SOLUTIONS)
+            } else {
+                SolveOutcome.Solutions(
+                    exactLines = exactLines,
+                    decimalLines = decimalLines.takeIf { it != exactLines },
+                    latex = exactLines.joinToString(", "),
+                )
+            }
+        }.getOrElse { SolveOutcome.Info(SolveMessages.NO_SOLUTIONS) }
+    }
+
+    /** Returns exact real candidate `(prettyString, numericDouble)` pairs for inverse-trig verification. */
+    fun solveExactUnfiltered(rawEquation: String, variable: String): List<Pair<String, Double?>> = synchronized(lock) {
+        runCatching {
+            val e = eval()
+            val symja = toSymjaInput(CasSolver.rationalizeDecimalLiterals(rawEquation))
+            val solved = e.evaluate("Solve($symja, $variable)") ?: return@runCatching emptyList()
+            extractSolutions(solved).mapNotNull { cand ->
+                if (!isRealSolution(cand)) return@mapNotNull null
+                val exact = tidyComplexRadical(shownRoot(cand))
+                val num = runCatching {
+                    val n = e.evaluate("N($cand)")
+                    if (n != null && !n.isAST && !n.isSymbol) n.evalDouble() else null
+                }.getOrNull()
+                exact to num
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun complexDecimal(expr: IExpr): String? = runCatching {

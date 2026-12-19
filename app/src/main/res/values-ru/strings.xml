@@ -206,5 +206,6 @@
     <string name="mathcad_note_default">Заметка</string>
     <string name="mathcad_edit_note">Редактировать заметку</string>
     <string name="mathcad_delete_note">Удалить заметку</string>
+    <string name="mathcad_disconnect_wires">Отсоединить блок</string>
     <string name="mathcad_live_badge">Live</string>
 </resources>

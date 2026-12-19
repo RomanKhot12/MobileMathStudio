@@ -71,6 +71,7 @@ object WorksheetEngine {
         targetId: String,
         cells: List<CellInput>,
         domain: NumberDomain = NumberDomain.Real,
+        wires: List<CellWire> = emptyList(),
     ): SingleCellResult? {
         val ordered = sortTopToBottom(cells)
         val targetIndex = ordered.indexOfFirst { it.id == targetId }
@@ -95,19 +96,39 @@ object WorksheetEngine {
             )
         }
 
-        // Pass 2: layer local `:=` definitions strictly above targetId.
-        for (idx in 0 until targetIndex) {
-            val cell = ordered[idx]
-            if (cell.isSystem) continue
-            collectDefinition(
-                cell = cell,
-                onlyGlobal = false,
-                variables = variables,
-                functions = functions,
-                definitions = definitions,
-                domain = domain,
-                useCache = true,
-            )
+        val group = WorksheetWiring.groupMembersOf(targetId, wires)
+        val allWired = WorksheetWiring.allWiredCellIds(wires)
+        if (group.size > 1) {
+            // Node-wired group scope: target sees ALL `:=` definitions inside its own connected
+            // group (ordered top-to-bottom), completely isolated from unrelated blocks on the sheet.
+            for (cell in ordered) {
+                if (cell.id == targetId || cell.isSystem || cell.id !in group) continue
+                collectDefinition(
+                    cell = cell,
+                    onlyGlobal = false,
+                    variables = variables,
+                    functions = functions,
+                    definitions = definitions,
+                    domain = domain,
+                    useCache = true,
+                )
+            }
+        } else {
+            // Unwired cell: layer un-wired local `:=` definitions strictly above targetId
+            // (wired groups do not pollute unwired blocks).
+            for (idx in 0 until targetIndex) {
+                val cell = ordered[idx]
+                if (cell.isSystem || cell.id in allWired) continue
+                collectDefinition(
+                    cell = cell,
+                    onlyGlobal = false,
+                    variables = variables,
+                    functions = functions,
+                    definitions = definitions,
+                    domain = domain,
+                    useCache = true,
+                )
+            }
         }
 
         // Pass 3: evaluate ONLY the target block itself.

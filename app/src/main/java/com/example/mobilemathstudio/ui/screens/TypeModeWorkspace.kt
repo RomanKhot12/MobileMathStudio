@@ -120,6 +120,7 @@ import com.example.mobilemathstudio.ui.theme.PixelMotion
 import com.example.mobilemathstudio.ui.theme.pixelGraphPalette
 import com.example.mobilemathstudio.ui.graph.GraphTrace
 import com.example.mobilemathstudio.math.graph.GraphViewport
+import com.example.mobilemathstudio.math.worksheet.WorksheetWiring
 import com.example.mobilemathstudio.ui.math.AnswerView
 import com.example.mobilemathstudio.ui.math.MathBrace
 import com.example.mobilemathstudio.ui.math.StructuredMathView
@@ -423,6 +424,26 @@ fun TypeModeWorkspace(
                         state.armGraphDrop(graphId)
                     }
 
+                    fun refreshWireSnap(draggedId: String) {
+                        if (!state.mathCadMode) {
+                            state.armWireTarget(null)
+                            return
+                        }
+                        val dragged = state.worldRectOf(draggedId) ?: return
+                        val others = state.cells
+                            .filter { it.id != draggedId && (it.usesMathKeyboard || it.kind == CellKind.Graph) }
+                            .mapNotNull { c -> state.worldRectOf(c.id)?.let { c.id to it } }
+                            .toMap()
+                        val candidate = WorksheetWiring.findSnapWireCandidate(
+                            draggedId = draggedId,
+                            draggedRect = dragged,
+                            otherRects = others,
+                            existingWires = state.wires,
+                            thresholdPx = 38f,
+                        )
+                        state.armWireTarget(candidate)
+                    }
+
                     fun applyDrag(delta: Offset, finger: Offset) {
                         if (hitCell == null) {
                             state.panBy(delta)
@@ -444,6 +465,9 @@ fun TypeModeWorkspace(
                         state.moveCellBy(hitCell.id, delta / state.zoom)
                         if (hitCell.kind == CellKind.Formula) refreshSnap(hitCell.id)
                         if (hitCell.usesMathKeyboard) refreshGraphDrop(hitCell.id, finger)
+                        if (state.mathCadMode && (hitCell.usesMathKeyboard || hitCell.kind == CellKind.Graph)) {
+                            refreshWireSnap(hitCell.id)
+                        }
                     }
 
                     fun abortIdleActions() {
@@ -597,7 +621,21 @@ fun TypeModeWorkspace(
                                 editingNoteId = hitCell.id
                             }
                         } else {
-                            state.createCellAtScreen(down.position)
+                            // In MathCAD mode, tapping directly on a wire line disconnects it.
+                            val tappedWire = if (state.mathCadMode && state.wires.isNotEmpty()) {
+                                val worldTap = state.screenToWorld(down.position)
+                                val rects = state.cells.mapNotNull { c ->
+                                    state.worldRectOf(c.id)?.let { c.id to it }
+                                }.toMap()
+                                WorksheetWiring.hitTestWire(worldTap, state.wires, rects, hitRadius = 18f / state.zoom.coerceAtLeast(0.4f))
+                            } else {
+                                null
+                            }
+                            if (tappedWire != null) {
+                                state.disconnectWire(tappedWire)
+                            } else {
+                                state.createCellAtScreen(down.position)
+                            }
                         }
                     }
                 }
@@ -610,6 +648,13 @@ fun TypeModeWorkspace(
             zoom = state.zoom,
             snapGrid = state.mathCadMode && state.snapToGrid,
         )
+
+        if (state.mathCadMode && (state.wires.isNotEmpty() || state.armedWireTargetId != null)) {
+            MathCadWireLayer(
+                state = state,
+                dark = dark,
+            )
+        }
 
         if (state.cells.isEmpty()) {
             Text(
@@ -767,6 +812,11 @@ fun TypeModeWorkspace(
                         onPlot = {
                             state.createGraphFrom(menuCell.id)
                         },
+                        onDisconnectWires = if (state.mathCadMode && state.hasWires(menuCell.id)) {
+                            { state.disconnectAllWiresFor(menuCell.id) }
+                        } else {
+                            null
+                        },
                         onCopySlot = copySlot,
                         onPasteSlot = pasteSlot,
                     )
@@ -814,6 +864,11 @@ fun TypeModeWorkspace(
                         onAddEquation = { state.addEquationToSystem(systemMenuCell.id) },
                         onPlot = {
                             state.createGraphFrom(systemMenuCell.id)
+                        },
+                        onDisconnectWires = if (state.mathCadMode && state.hasWires(systemMenuCell.id)) {
+                            { state.disconnectAllWiresFor(systemMenuCell.id) }
+                        } else {
+                            null
                         },
                         onCopySlot = copySlot,
                         onPasteSlot = pasteSlot,
@@ -1012,26 +1067,40 @@ private fun canvasTracePalette(dark: Boolean): List<Color> {
 @Composable
 private fun PixelCellSurface(
     emphasized: Boolean,
+    wireColor: Color? = null,
+    wireArmed: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val animations = LocalAnimationsEnabled.current
     val inset = PixelColors.insetFill(scheme.primary, LocalIsDarkTheme.current)
     val corner by animateDpAsState(
-        targetValue = if (emphasized) 20.dp else 28.dp,
+        targetValue = if (emphasized || wireArmed) 20.dp else 28.dp,
         animationSpec = PixelMotion.spatial(animations),
         label = "pixel-cell-corner",
     )
     val fill by animateColorAsState(
-        targetValue = if (emphasized) lerp(inset, scheme.secondaryContainer, 0.34f) else inset,
+        targetValue = when {
+            wireArmed && wireColor != null -> lerp(inset, wireColor, 0.24f)
+            emphasized -> lerp(inset, scheme.secondaryContainer, 0.34f)
+            else -> inset
+        },
         animationSpec = PixelMotion.effects(animations),
         label = "pixel-cell-fill",
     )
-    // Pure M3 Expressive tonal depth: no drop shadows, no glass strokes.
+    val strokeColor = wireColor?.copy(alpha = if (wireArmed) 0.95f else 0.72f)
+    // Pure M3 Expressive tonal depth: no drop shadows, no glass strokes (group accent outline only when wired).
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
-            .background(fill),
+            .background(fill)
+            .then(
+                if (strokeColor != null) {
+                    Modifier.border(if (wireArmed) 2.5.dp else 1.8.dp, strokeColor, RoundedCornerShape(corner))
+                } else {
+                    Modifier
+                },
+            ),
     )
 }
 
@@ -1062,9 +1131,13 @@ private fun CanvasCellCard(
     val graphHot = cell.kind == CellKind.Graph && state.graphDropId == cell.id
     val linked = cell.kind == CellKind.Graph || cell.id in state.graphLinkedIds()
     val pickingCandidate = state.graphPickId != null && cell.kind != CellKind.Graph
+    val wireColorIdx = state.wireColorIndex(cell.id)
+    val wireArmed = state.mathCadMode && state.armedWireTargetId == cell.id
+    val wireGroupColor = wireColorIdx?.let { wireGroupColorFor(it, dark) }
+        ?: if (wireArmed) wireGroupColorFor(0, dark) else null
     val borderWidth = when {
-        armed || graphHot -> 2.5.dp
-        linked || pickingCandidate -> 2.dp
+        armed || graphHot || wireArmed -> 2.5.dp
+        linked || pickingCandidate || wireGroupColor != null -> 2.dp
         cell.systemMenuOpen || menuOpen -> 2.5.dp
         cell.selected -> 2.dp
         focused -> 1.5.dp
@@ -1074,6 +1147,7 @@ private fun CanvasCellCard(
     val dangerColor = if (dark) WinDanger else WinLightDanger
     val borderColor = when {
         armed -> accentSnap
+        wireGroupColor != null -> wireGroupColor
         graphHot || linked || pickingCandidate -> graphLinkColor
         cell.selected -> accent.copy(alpha = 0.95f)
         else -> accent.copy(alpha = 0.85f)
@@ -1138,6 +1212,8 @@ private fun CanvasCellCard(
         if (pixel) {
             PixelCellSurface(
                 emphasized = focused || menuOpen || cell.selected || cell.systemMenuOpen || armed || graphHot || linked,
+                wireColor = wireGroupColor,
+                wireArmed = wireArmed,
                 modifier = Modifier.matchParentSize(),
             )
         } else {
@@ -1631,6 +1707,116 @@ private fun SubtleGridBackground(
         while (y < size.height) {
             drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f, pathEffect = dashEffect)
             y += step
+        }
+    }
+}
+
+/** Calm, distinct accent colors for MathCAD node-wiring groups (never clashes with error red). */
+private val WireGroupPaletteDark = listOf(
+    Color(0xFF4DD0E1), // Cyan
+    Color(0xFF81C784), // Sage green
+    Color(0xFFBA68C8), // Lavender
+    Color(0xFFFFB74D), // Amber
+    Color(0xFF4DB6AC), // Teal
+    Color(0xFF90CAF9), // Sky
+)
+
+private val WireGroupPaletteLight = listOf(
+    Color(0xFF00838F),
+    Color(0xFF2E7D32),
+    Color(0xFF6A1B9A),
+    Color(0xFFEF6C00),
+    Color(0xFF00695C),
+    Color(0xFF1565C0),
+)
+
+private fun wireGroupColorFor(index: Int, dark: Boolean): Color {
+    val list = if (dark) WireGroupPaletteDark else WireGroupPaletteLight
+    return list[index.coerceAtLeast(0) % list.size]
+}
+
+/**
+ * Lightweight 60 FPS Canvas layer drawing smooth rounded orthogonal Manhattan wires
+ * snapped to the 24px world grid between connected blocks in Experimental MathCAD mode.
+ */
+@Composable
+private fun MathCadWireLayer(
+    state: TypeCanvasState,
+    dark: Boolean,
+) {
+    val path = remember { androidx.compose.ui.graphics.Path() }
+    val cornerFx = remember { PathEffect.cornerPathEffect(14f) }
+    val previewDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val scale = CrashGuard.finite(state.zoom, 1f).coerceAtLeast(0.01f)
+                scaleX = scale
+                scaleY = scale
+                translationX = CrashGuard.finite(state.pan.x)
+                translationY = CrashGuard.finite(state.pan.y)
+                transformOrigin = TransformOrigin(0f, 0f)
+            },
+    ) {
+        val rects = state.cells.mapNotNull { c -> state.worldRectOf(c.id)?.let { c.id to it } }.toMap()
+        val strokeWidth = 2.6.dp.toPx()
+        val portRadius = 4.2.dp.toPx()
+
+        for (wire in state.wires) {
+            val from = rects[wire.fromId] ?: continue
+            val to = rects[wire.toId] ?: continue
+            val colorIdx = WorksheetWiring.groupColorIndex(wire.fromId, state.wires) ?: 0
+            val color = wireGroupColorFor(colorIdx, dark)
+            val pts = WorksheetWiring.orthogonalGridRoute(from, to)
+            if (pts.size < 2) continue
+            path.reset()
+            path.moveTo(pts.first().x, pts.first().y)
+            for (i in 1 until pts.size) {
+                path.lineTo(pts[i].x, pts[i].y)
+            }
+            drawPath(
+                path = path,
+                color = color.copy(alpha = 0.85f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = strokeWidth,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                    pathEffect = cornerFx,
+                ),
+            )
+            drawCircle(color = color, radius = portRadius, center = pts.first())
+            drawCircle(color = color, radius = portRadius, center = pts.last())
+        }
+
+        // Live preview dashed wire when dragging a block close to a snap target edge
+        val dragging = state.draggingCellId
+        val target = state.armedWireTargetId
+        if (dragging != null && target != null) {
+            val from = rects[dragging]
+            val to = rects[target]
+            if (from != null && to != null) {
+                val colorIdx = WorksheetWiring.groupColorIndex(target, state.wires)
+                    ?: WorksheetWiring.groupColorIndex(dragging, state.wires)
+                    ?: 0
+                val color = wireGroupColorFor(colorIdx, dark)
+                val pts = WorksheetWiring.orthogonalGridRoute(from, to)
+                if (pts.size >= 2) {
+                    path.reset()
+                    path.moveTo(pts.first().x, pts.first().y)
+                    for (i in 1 until pts.size) path.lineTo(pts[i].x, pts[i].y)
+                    drawPath(
+                        path = path,
+                        color = color.copy(alpha = 0.72f),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                            width = strokeWidth,
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            pathEffect = previewDash,
+                        ),
+                    )
+                }
+            }
         }
     }
 }

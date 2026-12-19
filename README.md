@@ -1,27 +1,27 @@
-# Mobile Math Canvas
+# Mobile Math Studio
 
-An Android mathematical workspace with an infinite 2D formula canvas, built-in symbolic CAS solver, interactive graphing engine, custom AGSL Liquid Glass UI, and A4 PDF/image export.
+An Android mathematical workspace (`v0.1.11`) with an infinite 2D formula canvas, built-in symbolic CAS solver (Symja), interactive graphing engine, dual visual presets (**Liquid Glass** & **Google Pixel / Material 3 Expressive**), experimental **MathCAD** worksheet mode with node-wiring, and print-ready PDF/PNG/JPG export.
 
 ---
 
 ## Features
 
-- **Infinite Mathematical Canvas** — Place, drag, pan, and zoom formula cards freely across an unbounded workspace, with multi-canvas management and auto-save.
-- **2D Structured Math Editor & Custom Keyboard** — Native editing of fractions, roots, exponents, absolute values, and systems of equations (`{ ... }`), plus LaTeX import/copy and undo/redo history.
-- **Built-in CAS Solver (Symja)** — Solves algebraic, trigonometric, and systems of equations/inequalities with both exact symbolic and configurable decimal outputs:
-  - Identities with automatic domain restrictions (e.g. `x ∈ (-∞, +∞)`, `x ∈ (-∞, 0) ∪ (0, +∞)` for `x/x = 1`).
-  - Interval and union notation for inequalities and interval equations (`x ∈ (-∞, -2) ∪ [5, +∞)`).
-  - Periodic infinite trigonometric solution series (`x = πn, n ∈ ℤ`).
-- **Interactive Graphing Engine** — Plots explicit (`y = f(x)`, `x = g(y)`), implicit (`F(x, y) = 0`), and piecewise curves with discontinuity/asymptote detection:
-  - Domain clipping for systems combining equations and inequalities (e.g. `{ y = x ; x > 3 }`), rendering hollow (`○`) and filled (`●`) boundary markers for strict/non-strict bounds.
-  - Half-plane shading with dashed/solid boundaries for standalone inequalities.
-- **AGSL Liquid Glass UI** — Custom Android Graphics Shading Language (`RuntimeShader`) refraction and dispersion shaders with batched offscreen compositing, adaptive FPS controller, and Light/Dark themes.
-- **PDF & Image Export** — Interactive A4 page layout editor exporting directly to `PDF`, `PNG`, and `JPG`.
+- **Infinite Mathematical Canvas** — Place, drag, pan, pinch-zoom, and insert gallery images (problem screenshots/diagrams with fullscreen zoom viewer) alongside formula cards across multiple auto-saved canvases.
+- **2D Structured Math Editor & Custom Keyboard** — Native editing of fractions, powers, real visual subscripts ($x_\square$), roots, complex conjugate bars ($\overline{z}$), matrices, and systems (`{ ... }`), with a top `1–0` digit row on `ABC`, LaTeX import/copy, and undo/redo history.
+- **Built-in CAS Solver (Symja)** — Exact reduced fractions by default with one-tap exact ↔ decimal toggle, supporting both Real (`ℝ`) and Imaginary/Complex (`ℂ`, extending `ℝ`) modes:
+  - Algebraic, rational, odd/even radical ($\sqrt[3]{2x-1}=-3$), logarithmic ($\ln$, $\log_b$ with ODZ), trigonometric, inverse-trig ($\arctan$), and complex conjugate ($z + 2\overline{z} = 6+3i$) equations.
+  - Linear, complex-coefficient (including subscripted $z_1, z_2$), dependent ($\det = 0$), and nonlinear 3×3+ systems.
+  - Calculus & discrete math: symbolic derivatives ($\frac{d}{dx}$), definite/indefinite integrals ($\int_a^b$), limits ($\lim_{x\to a}$), sums/products ($\sum, \prod$), and matrix algebra & determinants ($\det$, $A \cdot B$).
+  - Identities with automatic domain restrictions (`x ∈ (-∞, 0) ∪ (0, +∞)`) and interval/union inequality notation.
+- **Interactive Graphing Engine** — Plots explicit (`y = f(x)`, `x = g(y)`), implicit (`F(x, y) = 0`), **parametric** (`x(t), y(t)`), and **polar** (`r = f(θ)`) curves with distinct per-curve system colors, discontinuity/asymptote detection, domain-clipped systems, shaded inequalities, and strict 1:1 isometric fullscreen mode.
+- **Dual Visual Presets** — **Liquid Glass** (unified single-panel AGSL `RuntimeShader` glass keyboard + frosted cards with Expressive shapes) and **Google Pixel / Material Design 3 Expressive** (`MaterialExpressiveTheme`, `MotionScheme.expressive()`, `MaterialShapes`, `LoadingIndicator`, tonal hierarchy, and Rounded Material Icons).
+- **Experimental MathCAD Mode (Opt-in in Settings)** — Local (`:=`) and global (`≡`) variable/function assignments, on-demand block solving, physical units (`UnitEngine`), vectors/matrices (`MatrixEngine`), text/heading notes, snap-to-grid, and **grid-routed Node-Wiring** to group connected blocks into isolated shared-variable scopes.
+- **PDF, PNG & JPG Export** — Interactive A4 page layout editor exporting opaque, high-contrast PNG/JPG images and multi-page PDF documents (including explicit, implicit, parametric, and polar plots).
 
 ## Tech Stack
 
 - **Language:** Kotlin 2.2.10
-- **UI:** Jetpack Compose (BOM `2026.02.01`, Material 3)
+- **UI:** Jetpack Compose (`composeBom = 2026.02.01`, `material3:1.5.0-alpha14` Expressive)
 - **CAS Engine:** Symja (`org.matheclipse:matheclipse-core:3.1.1`)
 - **Graphics / Shaders:** Android Graphics Shading Language (AGSL / `RuntimeShader`)
 - **Build & Optimization:** Android Gradle Plugin 9.2.1, Gradle 9.4.1, R8 (`isMinifyEnabled = true`, `isShrinkResources = true`)
@@ -53,16 +53,21 @@ On Windows PowerShell, use `.\gradlew.bat` instead of `./gradlew`.
 
 ## Русский
 
-**Mobile Math Canvas** — Android-приложение для работы с математикой на бесконечном 2D-холсте со встроенным символьным решателем (CAS), интерактивным графическим движком, кастомными AGSL-шейдерами «жидкого стекла» и экспортом в PDF/PNG/JPG.
+**Mobile Math Studio** (`v0.1.11`) — Android-приложение для работы с математикой на бесконечном 2D-холсте со встроенным символьным решателем (Symja CAS), интерактивным графопостроителем, двойным интерфейсом (**Liquid Glass** и **Google Pixel / Material 3 Expressive**), экспериментальным режимом **MathCAD** со связыванием блоков по сетке и экспортом в PDF/PNG/JPG.
 
 ### Основные возможности
 
-- **Бесконечный математический холст** с перемещением карточек формул, зумом, панорамированием и менеджером полотен.
-- **2D-редактор формул и математическая клавиатура** (дроби, корни, степени, модули, системы `{ ... }`, импорт/копирование LaTeX).
-- **CAS-солвер на базе Symja** с поддержкой тождеств с учётом ОДЗ, интервальной записи ответов (`x ∈ (-∞, a) ∪ [b, +∞)`) и периодических тригонометрических серий.
-- **Интерактивные графики** с определением разрывов и асимптот, обрезкой кривых по неравенствам внутри систем (`{ y = x ; x > 3 }`) с выколотыми/закрашенными граничными точками и закраской полуплоскостей для одиночных неравенств.
-- **AGSL Liquid Glass** — кастомные шейдеры преломления и дисперсии с адаптивным контроллером производительности и светлой/тёмной темой.
-- **Экспорт в PDF, PNG и JPG** с редактором разметки страниц A4.
+- **Бесконечный математический холст** с перемещением карточек, зумом, вставкой картинок из галереи (с полноэкранным просмотром и зумом) и менеджером полотен с автосохранением.
+- **2D-редактор формул и кастомная клавиатура** — дроби, степени, настоящие нижние индексы ($x_\square$), корни, черта сопряжения ($\overline{z}$), матрицы, системы `{ ... }`, верхний ряд цифр `1–0` на вкладке `ABC`, импорт/копирование LaTeX и история Undo/Redo.
+- **CAS-солвер на базе Symja** — обыкновенные дроби по умолчанию и переключение в десятичную дробь по тапу, переключатель мнимых чисел (`ℝ` / `ℂ` как расширение `ℝ`):
+  - алгебраические, нечётные и чётные радикальные ($\sqrt[3]{2x-1}=-3$), логарифмические ($\ln$, $\log_b$ с ОДЗ), тригонометрические, обратные тригонометрические ($\arctan$) и уравнения с комплексным сопряжением ($z + 2\overline{z} = 6+3i$);
+  - линейные, комплексные (включая $z_1, z_2$), зависимые ($\det = 0$) и нелинейные системы 3×3+;
+  - матан и матрицы: производные ($\frac{d}{dx}$), определённые/неопределённые интегралы ($\int_a^b$), пределы ($\lim_{x\to a}$), суммы/произведения ($\sum, \prod$), определители ($\det$) и умножение матриц;
+  - тождества с учётом ОДЗ и интервальная запись неравенств.
+- **Графопостроитель** — явные, неявные, **параметрические** (`x(t), y(t)`) и **полярные** (`r = f(θ)`) кривые, отдельные цвета для кривых в системах, разрывы/асимптоты, закраска областей неравенств и полноэкранный режим 1:1.
+- **Двойной стиль интерфейса** — **Liquid Glass** (единая быстрая стеклянная панель клавиатуры на AGSL + выразительные формы поверх стекла) и **Google Pixel / Material Design 3 Expressive** (`MaterialExpressiveTheme`, `MotionScheme.expressive()`, `MaterialShapes`, `LoadingIndicator` и округлые значки Material).
+- **Экспериментальный режим MathCAD** (включается в Настройках) — локальное (`:=`) и глобальное (`≡`) присваивание, расчёт конкретного блока по кнопке «Отправить», физические единицы измерения, векторы/матрицы, текстовые заметки, сетка привязки и **связывание блоков ортогональными линиями по сетке (Node-Wiring)** для изолированных групп переменных.
+- **Экспорт в PDF, PNG и JPG** — редактор страниц A4, непрозрачный читаемый фон PNG/JPG и полная отрисовка всех видов графиков в PDF.
 
 ### Сборка
 
