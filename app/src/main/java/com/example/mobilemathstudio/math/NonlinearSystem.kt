@@ -175,7 +175,10 @@ object NonlinearSystem {
     }
 
     private fun foldOnce(input: String): String {
-        var s = Regex("""([A-Za-z0-9πe]+)\*\(1/([A-Za-z0-9πe]+)\)""").replace(input) {
+        var s = input
+        // Fold `1/4*(-3+√17)` or `(1/4)*(-3+√17)` or `(-3+√17)*(1/4)` into `(-3+√17)/4`.
+        s = foldParenUnitFractions(s)
+        s = Regex("""([A-Za-z0-9πe]+)\*\(1/([A-Za-z0-9πe]+)\)""").replace(s) {
             "${it.groupValues[1]}/${it.groupValues[2]}"
         }
         s = Regex("""\(1/([A-Za-z0-9πe]+)\)\*([A-Za-z0-9πe]+)""").replace(s) {
@@ -191,6 +194,58 @@ object NonlinearSystem {
             "(${it.groupValues[2]}*${it.groupValues[1]})/${it.groupValues[3]}"
         }
         return s
+    }
+
+    /** Folds `1/d*(...)`, `1/d * (...)`, `(1/d)*(...)`, and `(...)*(1/d)` with balanced parentheses into `(...)/d`. */
+    private fun foldParenUnitFractions(input: String): String {
+        var s = input
+        val prefix = Regex("""(?<![A-Za-z0-9./])(?:\(?\s*1\s*/\s*([A-Za-z0-9πe]+)\s*\)?)\s*\*\s*\(""")
+        while (true) {
+            val m = prefix.find(s) ?: break
+            val open = m.range.last
+            val close = matchingParen(s, open) ?: break
+            val den = m.groupValues[1]
+            val inner = s.substring(open + 1, close)
+            s = s.substring(0, m.range.first) + "($inner)/$den" + s.substring(close + 1)
+        }
+        val suffix = Regex("""\)\s*\*\s*\(?\s*1\s*/\s*([A-Za-z0-9πe]+)\s*\)?(?![A-Za-z0-9./])""")
+        while (true) {
+            val m = suffix.find(s) ?: break
+            val close = m.range.first
+            val open = matchingOpenParen(s, close) ?: break
+            val den = m.groupValues[1]
+            val inner = s.substring(open + 1, close)
+            s = s.substring(0, open) + "($inner)/$den" + s.substring(m.range.last + 1)
+        }
+        return s
+    }
+
+    private fun matchingParen(s: String, open: Int): Int? {
+        var depth = 0
+        for (i in open until s.length) {
+            when (s[i]) {
+                '(' -> depth++
+                ')' -> {
+                    depth--
+                    if (depth == 0) return i
+                }
+            }
+        }
+        return null
+    }
+
+    private fun matchingOpenParen(s: String, close: Int): Int? {
+        var depth = 0
+        for (i in close downTo 0) {
+            when (s[i]) {
+                ')' -> depth++
+                '(' -> {
+                    depth--
+                    if (depth == 0) return i
+                }
+            }
+        }
+        return null
     }
 
     private fun fraction(numerator: Long, denominator: Long): String {

@@ -16,7 +16,7 @@ class PixelThemeTest {
 
     @Test
     fun versionIs017AndLiquidGlassStaysTheDefault() {
-        assertEquals("0.1.11", APP_VERSION_NAME)
+        assertEquals("0.1.11.1", APP_VERSION_NAME)
         val fresh = AppSettings()
         assertEquals(DesignStyle.LiquidGlass, fresh.designStyle)
         assertEquals(PixelPalette.System, fresh.pixelPalette)

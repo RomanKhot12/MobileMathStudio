@@ -159,6 +159,7 @@ object MathEngine {
         return try {
             if (domain == com.example.mobilemathstudio.settings.NumberDomain.Real) {
                 InequalityDomainSolver.solveSystemInequalities(cleaned)?.let { return it }
+                solveMixedEquationInequalitySystem(cleaned)?.let { return it }
             }
             SymjaEngine.solveSystem(
                 cleaned,
@@ -167,6 +168,79 @@ object MathEngine {
         } catch (_: Throwable) {
             SolveOutcome.Error("Could not solve system", 0, 0)
         }
+    }
+
+    /**
+     * Handles systems mixing curve equations with inequality domain constraints
+     * (e.g. `{ y = x ; x > 3 }`, `{ x^2 + y^2 = 9 ; x > 0 }`).
+     * Never misreports a consistent ray/arc as "No solutions".
+     */
+    private fun solveMixedEquationInequalitySystem(lines: List<String>): SolveOutcome? {
+        val eqLines = mutableListOf<String>()
+        val ineqLines = mutableListOf<String>()
+        for (line in lines) {
+            val compact = CasSolver.compactExpr(line)
+            if (InequalityDomainSolver.splitRelations(compact).isNotEmpty()) {
+                ineqLines += line
+            } else if ('=' in compact) {
+                eqLines += line
+            } else {
+                return null
+            }
+        }
+        if (eqLines.isEmpty() || ineqLines.isEmpty()) return null
+
+        val ineqOutcome = InequalityDomainSolver.solveSystemInequalities(ineqLines)
+        if (ineqOutcome is SolveOutcome.Info && ineqOutcome.message == SolveMessages.NO_SOLUTIONS) {
+            return ineqOutcome
+        }
+
+        val allVars = lines.flatMap { collectUnknowns(it) }.distinct()
+        if (allVars.size == 1) {
+            val v = allVars.single()
+            // 1-variable equation(s) restricted by inequality: solve and filter roots.
+            val eqRes = if (eqLines.size == 1) solve(eqLines.single()) else SymjaEngine.solveSystem(eqLines)
+            if (eqRes is SolveOutcome.Solutions) {
+                val rels = ineqLines.flatMap { InequalityDomainSolver.splitRelations(CasSolver.compactExpr(it)) }
+                val keptExact = mutableListOf<String>()
+                val keptDec = mutableListOf<String>()
+                eqRes.exactLines.forEachIndexed { idx, line ->
+                    val rhs = line.substringAfter('=', "").trim()
+                    val num = runCatching { evaluate(normalizeForCheck(rhs), emptyMap()) }.getOrNull()
+                    if (num != null && rels.all { rel ->
+                            val l = runCatching { evaluate(rel.left, mapOf(v to num)) }.getOrNull() ?: return@all false
+                            val r = runCatching { evaluate(rel.right, mapOf(v to num)) }.getOrNull() ?: return@all false
+                            when (rel.op) {
+                                ">" -> l > r + 1e-9
+                                "<" -> l < r - 1e-9
+                                ">=", "≥" -> l >= r - 1e-9
+                                "<=", "≤" -> l <= r + 1e-9
+                                else -> true
+                            }
+                        }
+                    ) {
+                        keptExact += line
+                        eqRes.decimalLines?.getOrNull(idx)?.let { keptDec += it }
+                    }
+                }
+                return if (keptExact.isEmpty()) SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+                else SolveOutcome.Solutions(
+                    exactLines = keptExact,
+                    decimalLines = keptDec.takeIf { it.size == keptExact.size && it != keptExact },
+                )
+            }
+        }
+
+        // Multi-variable curve constrained by inequality (e.g. `y = x, x > 3`):
+        // represents an infinite ray/arc of solutions — display cleanly instead of "No solutions".
+        val domainLine = (ineqOutcome as? SolveOutcome.Solutions)?.exactLines?.joinToString(", ")
+            ?: ineqLines.joinToString(", ")
+        val outLines = eqLines + domainLine
+        return SolveOutcome.Solutions(
+            exactLines = outLines,
+            decimalLines = null,
+            latex = outLines.joinToString(", "),
+        )
     }
 
     fun solveSystemComplex(equations: List<String>): SolveOutcome =

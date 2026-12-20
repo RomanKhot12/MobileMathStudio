@@ -3,6 +3,7 @@ package com.example.mobilemathstudio.ui.export
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.outlined.CenterFocusStrong
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.Checkbox
@@ -66,12 +68,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -108,6 +116,8 @@ import com.example.mobilemathstudio.export.PageItem
 import com.example.mobilemathstudio.export.expandGraphSeries
 import com.example.mobilemathstudio.export.resolveExportGraphTraces
 import com.example.mobilemathstudio.math.graph.GraphViewport
+import com.example.mobilemathstudio.math.worksheet.CellWire
+import com.example.mobilemathstudio.math.worksheet.WorksheetWiring
 import com.example.mobilemathstudio.settings.AnswerLayout
 import com.example.mobilemathstudio.ui.canvas.CellKind
 import com.example.mobilemathstudio.ui.canvas.InputCell
@@ -122,6 +132,14 @@ import kotlinx.coroutines.launch
 
 private val PAGE_INK = Color(0xFF14141A)
 private val PAGE_RESULT_INK = Color(0xFF0B5CAB)
+private val EXPORT_WIRE_PALETTE = listOf(
+    Color(0xFF00838F),
+    Color(0xFF2E7D32),
+    Color(0xFF6A1B9A),
+    Color(0xFFEF6C00),
+    Color(0xFF00695C),
+    Color(0xFF1565C0),
+)
 
 /** What the delete button will remove: a whole block, or one piece of it. */
 private data class ExportSelection(val cellId: String, val part: BlockPart? = null)
@@ -136,6 +154,7 @@ fun ExportScreen(
     cells: List<InputCell>,
     sizeOf: (String) -> Size,
     canvasName: String,
+    wires: List<CellWire> = emptyList(),
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -147,6 +166,7 @@ fun ExportScreen(
     var format by remember { mutableStateOf(ExportFormat.Pdf) }
     var selection by remember { mutableStateOf<ExportSelection?>(null) }
     var pageSelectMode by remember { mutableStateOf(false) }
+    var showWires by remember(wires.isNotEmpty()) { mutableStateOf(wires.isNotEmpty()) }
     var checkedPages by remember { mutableStateOf(emptySet<Int>()) }
     var busy by remember { mutableStateOf(false) }
 
@@ -254,6 +274,9 @@ fun ExportScreen(
                 selection = null
             },
             accent = accent,
+            hasWires = wires.isNotEmpty(),
+            showWires = showWires,
+            onToggleWires = { showWires = !showWires },
             pageSelectMode = pageSelectMode,
             checkedCount = checkedPages.size,
             onDeletePages = {
@@ -314,7 +337,19 @@ fun ExportScreen(
                             },
                             modifier = Modifier.width(pageWidthDp),
                         ) {
-                            layout.itemsOn(index).forEach { item ->
+                            val pageItems = layout.itemsOn(index)
+                            if (showWires && wires.isNotEmpty()) {
+                                val pageIds = pageItems.mapTo(HashSet()) { it.cellId }
+                                val pageWires = wires.filter { it.fromId in pageIds && it.toId in pageIds }
+                                if (pageWires.isNotEmpty()) {
+                                    ExportWireOverlay(
+                                        wires = pageWires,
+                                        allWires = wires,
+                                        boundsById = itemBounds,
+                                    )
+                                }
+                            }
+                            pageItems.forEach { item ->
                                 val cell = cellsById[item.cellId] ?: return@forEach
                                 key(item.cellId) {
                                     PageFormula(
@@ -878,6 +913,61 @@ private fun ExportTopBar(
 }
 
 @Composable
+private fun ExportWireOverlay(
+    wires: List<CellWire>,
+    allWires: List<CellWire>,
+    boundsById: Map<String, Rect>,
+) {
+    val path = remember { Path() }
+    val cornerFx = remember { PathEffect.cornerPathEffect(10f) }
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val strokeWidth = 2.dp.toPx()
+        val borderWidth = 1.4.dp.toPx()
+        val portRadius = 3.2.dp.toPx()
+        val pad = 4.dp.toPx()
+        val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+
+        val drawnCards = HashSet<String>()
+        for (wire in wires) {
+            val from = boundsById[wire.fromId] ?: continue
+            val to = boundsById[wire.toId] ?: continue
+            val colorIdx = WorksheetWiring.groupColorIndex(wire.fromId, allWires, EXPORT_WIRE_PALETTE.size) ?: 0
+            val color = EXPORT_WIRE_PALETTE[colorIdx % EXPORT_WIRE_PALETTE.size]
+
+            for ((id, rect) in listOf(wire.fromId to from, wire.toId to to)) {
+                if (drawnCards.add(id)) {
+                    drawRoundRect(
+                        color = color.copy(alpha = 0.45f),
+                        topLeft = Offset(rect.left - pad, rect.top - pad),
+                        size = Size(rect.width + pad * 2, rect.height + pad * 2),
+                        cornerRadius = corner,
+                        style = Stroke(width = borderWidth),
+                    )
+                }
+            }
+
+            val pts = WorksheetWiring.orthogonalGridRoute(from, to, gridStep = 16f)
+            if (pts.size < 2) continue
+            path.reset()
+            path.moveTo(pts.first().x, pts.first().y)
+            for (i in 1 until pts.size) path.lineTo(pts[i].x, pts[i].y)
+            drawPath(
+                path = path,
+                color = color.copy(alpha = 0.85f),
+                style = Stroke(
+                    width = strokeWidth,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                    pathEffect = cornerFx,
+                ),
+            )
+            drawCircle(color = color, radius = portRadius, center = pts.first())
+            drawCircle(color = color, radius = portRadius, center = pts.last())
+        }
+    }
+}
+
+@Composable
 private fun EditorToolbar(
     canUndo: Boolean,
     canRedo: Boolean,
@@ -886,6 +976,9 @@ private fun EditorToolbar(
     onRedo: () -> Unit,
     onReset: () -> Unit,
     accent: Color,
+    hasWires: Boolean,
+    showWires: Boolean,
+    onToggleWires: () -> Unit,
     pageSelectMode: Boolean,
     checkedCount: Int,
     onDeletePages: () -> Unit,
@@ -917,6 +1010,34 @@ private fun EditorToolbar(
             enabled = canReset,
             onClick = onReset,
         )
+        if (hasWires) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (showWires) accent.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
+                    .border(
+                        width = 1.dp,
+                        color = if (showWires) accent.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.14f),
+                        shape = CircleShape,
+                    )
+                    .clickable(onClick = onToggleWires)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Hub,
+                    contentDescription = null,
+                    tint = if (showWires) Color.White else Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = stringResource(R.string.export_show_wires),
+                    color = if (showWires) Color.White else Color.White.copy(alpha = 0.7f),
+                    fontSize = 12.sp,
+                )
+            }
+        }
         Box(modifier = Modifier.weight(1f))
         if (pageSelectMode) {
             Text(

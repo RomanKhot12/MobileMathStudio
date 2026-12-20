@@ -32,7 +32,8 @@ data class MixedNumber(val whole: String, val num: String, val den: String)
 object AnswerMath {
 
     private val FRACTION = Regex("""(-?(?:\d+|π|e))\s*/\s*(\d+|π|e)""")
-    private val SIMPLE_FRACTION = Regex("""(-?(?:\d+|[A-Za-zπe]+))/(\d+|[A-Za-zπe]+)""")
+    // Matches `5π/6`, `-π/2`, `121/9`, `3x/4`, `x/2` — including leading numeric coefficient before `π`/`e`/variable.
+    private val SIMPLE_FRACTION = Regex("""(-?(?:\d*[A-Za-zπe]+|\d+))/(\d*[A-Za-zπe]+|\d+)""")
     private val TOKEN = Regex("""[A-Za-zπe0-9]+""")
     private val WHOLE_FRACTION = Regex("""^\s*(-?\d+)\s*/\s*(\d+)\s*$""")
     private val LONG_TAIL = Regex("""[.,]\d{11,}""")
@@ -186,22 +187,134 @@ object AnswerMath {
     }
 
     private fun valueNodes(value: String): List<MathNode> {
+        val normalized = normalizeAnswerDisplay(value)
         val nodes = mutableListOf<MathNode>()
         var index = 0
-        while (index < value.length) {
-            val fraction = fractionAt(value, index)
+        while (index < normalized.length) {
+            val fraction = fractionAt(normalized, index)
             if (fraction == null) {
-                val next = nextFractionStart(value, index + 1)
-                val end = next ?: value.length
-                if (end > index) nodes += MathNode.Text(value.substring(index, end))
+                val next = nextFractionStart(normalized, index + 1)
+                val end = next ?: normalized.length
+                if (end > index) nodes += inlineMathNodes(normalized.substring(index, end))
                 index = end
             } else {
-                if (fraction.start > index) nodes += MathNode.Text(value.substring(index, fraction.start))
+                if (fraction.start > index) nodes += inlineMathNodes(normalized.substring(index, fraction.start))
                 nodes += fractionNodes(fraction.numerator, fraction.denominator)
                 index = fraction.end
             }
         }
-        return nodes.ifEmpty { listOf(MathNode.Text(value)) }
+        return nodes.ifEmpty { listOf(MathNode.Text(normalized)) }
+    }
+
+    /**
+     * Cleans raw CAS artifacts before building 2D AST nodes:
+     * - Folds `1/4 * (-3 + √17)` → `(-3 + √17)/4`
+     * - Removes raw `*` (`2*(2-y)` → `2(2-y)`, `2*x` → `2x`, `x^2·(` → `x^2(`)
+     */
+    internal fun normalizeAnswerDisplay(raw: String): String {
+        var s = raw
+        if ("1/" in s && '*' in s) {
+            s = NonlinearSystem.foldUnitFractions(s)
+        }
+        s = s
+            .replace(Regex("""(\d)\s*\*\s*([A-Za-zπ√(])"""), "$1$2")
+            .replace(Regex("""\*\s*\("""), "(")
+            .replace(Regex("""\)\s*\*"""), ")")
+            .replace(Regex("""·\s*\("""), "(")
+            .replace(Regex("""·\s*(sin|cos|tan|cot|ln|log|arcsin|arccos|arctan)\b"""), "$1")
+            .replace(Regex("""([A-Za-z0-9)])\s*\*\s*([A-Za-zπ√])"""), "$1$2")
+        return s
+    }
+
+    /**
+     * Parses superscripts (`x^2`, `e^(2x)`, `10^(-3)`, `(x+1)^2`) into real [MathNode.Power]
+     * nodes so symbolic/calculus answers render in true 2D instead of raw `^` text.
+     */
+    private fun inlineMathNodes(segment: String): List<MathNode> {
+        if ('^' !in segment) return listOf(MathNode.Text(segment))
+        val out = mutableListOf<MathNode>()
+        var i = 0
+        var textStart = 0
+
+        fun flushText(upTo: Int) {
+            if (upTo > textStart) {
+                out += MathNode.Text(segment.substring(textStart, upTo))
+            }
+        }
+
+        while (i < segment.length) {
+            if (segment[i] == '^' && i > textStart && i + 1 < segment.length) {
+                // Find the base right before '^' (either `(...)` or a single atom: variable/digit run)
+                val baseStart = findPowerBaseStart(segment, i, textStart)
+                val expEnd = findPowerExpEnd(segment, i + 1)
+                if (baseStart < i && expEnd > i + 1) {
+                    flushText(baseStart)
+                    val baseRaw = segment.substring(baseStart, i)
+                    val expRaw = segment.substring(i + 1, expEnd)
+                    val expClean = if (expRaw.startsWith("(") && expRaw.endsWith(")") && expRaw.length >= 2) {
+                        expRaw.substring(1, expRaw.length - 1)
+                    } else {
+                        expRaw
+                    }
+                    val baseNode = if (baseRaw.startsWith("(") && baseRaw.endsWith(")") && baseRaw.length >= 2) {
+                        MathNode.Parens(wrapInline(inlineMathNodes(baseRaw.substring(1, baseRaw.length - 1))))
+                    } else {
+                        MathNode.Text(baseRaw)
+                    }
+                    val expNode = wrapInline(valueNodes(expClean))
+                    out += MathNode.Power(baseNode, expNode)
+                    i = expEnd
+                    textStart = expEnd
+                    continue
+                }
+            }
+            i++
+        }
+        flushText(segment.length)
+        return out.ifEmpty { listOf(MathNode.Text(segment)) }
+    }
+
+    private fun wrapInline(nodes: List<MathNode>): MathNode =
+        if (nodes.size == 1) nodes.first() else MathNode.Row(nodes)
+
+    private fun findPowerBaseStart(s: String, caretIdx: Int, floor: Int): Int {
+        val prev = caretIdx - 1
+        if (prev < floor) return caretIdx
+        if (s[prev] == ')') {
+            var depth = 0
+            for (k in prev downTo floor) {
+                when (s[k]) {
+                    ')' -> depth++
+                    '(' -> {
+                        depth--
+                        if (depth == 0) return k
+                    }
+                }
+            }
+            return caretIdx
+        }
+        if (s[prev].isDigit()) {
+            var k = prev
+            while (k > floor && s[k - 1].isDigit()) k--
+            return k
+        }
+        if (s[prev].isLetter() || s[prev] == 'π') {
+            return prev
+        }
+        return caretIdx
+    }
+
+    private fun findPowerExpEnd(s: String, start: Int): Int {
+        if (start >= s.length) return start
+        if (s[start] == '(') {
+            val close = matchingClose(s, start)
+            if (close != null) return close + 1
+        }
+        var k = start
+        if (s[k] == '-' || s[k] == '+') k++
+        val mark = k
+        while (k < s.length && (s[k].isLetterOrDigit() || s[k] == '.')) k++
+        return if (k > mark) k else start
     }
 
     private data class FractionSpan(val start: Int, val end: Int, val numerator: String, val denominator: String)
@@ -269,13 +382,19 @@ object AnswerMath {
     private fun displayOperand(raw: String): String = raw.replace("*", "")
 
     private fun fractionNodes(numerator: String, denominator: String): List<MathNode> {
-        val negative = numerator.trim().startsWith("-")
+        val trimmedNum = numerator.trim()
+        // Only pull a leading `-` outside the fraction bar when the numerator is a single negative
+        // term (like `-11/9` or `-π/2`), NOT a sum like `-3 + √17` whose numerator keeps its own sign!
+        val singleNegTerm = trimmedNum.startsWith("-") &&
+            !trimmedNum.drop(1).any { it == '+' || it == '-' }
+        val numClean = displayOperand(if (singleNegTerm) trimmedNum.removePrefix("-").trim() else trimmedNum)
+        val denClean = displayOperand(denominator.trim())
         val fraction = MathNode.Fraction(
-            num = MathNode.Text(displayOperand(numerator.removePrefix("-").trim())),
-            den = MathNode.Text(displayOperand(denominator.trim())),
+            num = wrapInline(inlineMathNodes(numClean)),
+            den = wrapInline(inlineMathNodes(denClean)),
         )
         // The sign belongs beside the bar, not on top of it.
-        return if (negative) listOf(MathNode.Text(MINUS), fraction) else listOf(fraction)
+        return if (singleNegTerm) listOf(MathNode.Text(MINUS), fraction) else listOf(fraction)
     }
 
     private fun mixedNodes(negative: Boolean, number: MixedNumber): List<MathNode> {

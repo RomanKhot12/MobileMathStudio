@@ -288,7 +288,11 @@ object SymjaEngine {
                 if (Regex("""(?<![a-z0-9])${Regex.escape(name.lowercase())}(?![a-z0-9])""").containsMatchIn(rhsText)) {
                     null
                 } else {
-                    "${decodeSubscripts(name)} = ${decodeSubscripts(shownValue(value))}"
+                    val expandedVal = runCatching { e.evaluate("Expand($value)") }.getOrNull() ?: value
+                    val prettyVal = shownValue(expandedVal)
+                        .replace(Regex("""(\d)\*([A-Za-zπ(])"""), "$1$2")
+                        .replace("*(", "(")
+                    "${decodeSubscripts(name)} = ${decodeSubscripts(prettyVal)}"
                 }
             }.orEmpty()
             return if (paramLines.isNotEmpty()) {
@@ -1219,8 +1223,11 @@ object SymjaEngine {
             .replace("ArcSin(", "arcsin(")
             .replace("ArcCos(", "arccos(")
             .replace("ArcTan(", "arctan(")
-            .replace(Regex("""(\d)\*([A-Za-zπ])"""), "$1$2")
-            .replace("*", "·")
+            .replace(Regex("""(\d)\*([A-Za-zπ(])"""), "$1$2")
+            .replace("*(", "(")
+            .replace(")*", ")")
+            .replace(Regex("""\*((?:sin|cos|tan|cot|ln|log|arcsin|arccos|arctan|exp|√))"""), "$1")
+            .replace("*", " ")
     }
 
     /** Evaluates symbolic/complex matrix expressions via Symja `Det` and `Dot`. */

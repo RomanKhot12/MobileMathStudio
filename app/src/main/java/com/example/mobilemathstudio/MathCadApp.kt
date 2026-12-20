@@ -352,8 +352,24 @@ fun MathCadApp() {
                         },
                     )
                     if (settings.experimentalMathCad) {
+                        val sheetDefinitions = remember(typeCanvas.cells, typeCanvas.wires) {
+                            com.example.mobilemathstudio.math.worksheet.WorksheetEngine.collectSheetDefinitions(
+                                cells = typeCanvas.cells
+                                    .filter { it.kind == com.example.mobilemathstudio.ui.canvas.CellKind.Formula }
+                                    .map { c ->
+                                        com.example.mobilemathstudio.math.worksheet.WorksheetEngine.CellInput(
+                                            id = c.id,
+                                            x = c.position.x,
+                                            y = c.position.y,
+                                            text = c.document.toLinear().trim(),
+                                            cachedExact = c.resultExact,
+                                        )
+                                    },
+                                wires = typeCanvas.wires,
+                            )
+                        }
                         MathCadWorksheetRibbon(
-                            definitions = typeCanvas.worksheetDefinitions,
+                            definitions = sheetDefinitions,
                             onAddNote = { showNewNoteDialog = true },
                             onJumpToCell = { cellId -> typeCanvas.focus(cellId) },
                             modifier = Modifier
@@ -604,6 +620,7 @@ fun MathCadApp() {
                 sizeOf = { typeCanvas.sizeOf(it) },
                 canvasName = canvases.firstOrNull { it.id == activeCanvasId }?.name
                     ?: context.getString(R.string.canvas_default_name),
+                wires = typeCanvas.wires,
                 onClose = { showExport = false },
             )
         }

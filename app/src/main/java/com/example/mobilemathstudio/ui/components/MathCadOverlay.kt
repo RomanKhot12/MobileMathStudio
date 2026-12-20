@@ -139,6 +139,14 @@ fun MathCadWorksheetRibbon(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         definitions.forEach { def ->
+                            val scopeLabel = when (val sc = def.scope) {
+                                WorksheetEngine.DefinitionScope.Global ->
+                                    stringResource(R.string.mathcad_scope_global)
+                                is WorksheetEngine.DefinitionScope.Group ->
+                                    stringResource(R.string.mathcad_scope_group, sc.index)
+                                WorksheetEngine.DefinitionScope.Local ->
+                                    stringResource(R.string.mathcad_scope_local)
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -159,6 +167,20 @@ fun MathCadWorksheetRibbon(
                                     text = def.exactDisplay,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Text(
+                                    text = scopeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (pixel) scheme.primary else accent,
+                                    modifier = Modifier
+                                        .padding(start = 8.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (pixel) scheme.primaryContainer.copy(alpha = 0.65f)
+                                            else accent.copy(alpha = 0.16f),
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
                             }
                         }

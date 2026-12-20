@@ -26,6 +26,12 @@ object WorksheetEngine {
         val cachedExact: String? = null,
     )
 
+    sealed interface DefinitionScope {
+        data object Global : DefinitionScope
+        data class Group(val index: Int) : DefinitionScope
+        data object Local : DefinitionScope
+    }
+
     data class Definition(
         val cellId: String,
         val name: String,
@@ -33,6 +39,7 @@ object WorksheetEngine {
         val rawBody: String,
         val exactDisplay: String,
         val isGlobal: Boolean = false,
+        val scope: DefinitionScope = if (isGlobal) DefinitionScope.Global else DefinitionScope.Local,
     )
 
     data class EvalResult(
@@ -438,6 +445,81 @@ object WorksheetEngine {
             }
         }
         return null
+    }
+
+    /**
+     * Fast pure-Kotlin scan of every variable/function definition on the sheet
+     * (global `≡`, wired Node-Wiring group `:=`, and standalone local `:=`),
+     * so the MathCAD `Vars (N)` badge and sheet-definitions dialog are always accurate
+     * even before/after editing or across multiple parallel wired groups.
+     */
+    fun collectSheetDefinitions(
+        cells: List<CellInput>,
+        wires: List<CellWire> = emptyList(),
+    ): List<Definition> {
+        val ordered = sortTopToBottom(cells)
+        val groups = WorksheetWiring.connectedGroups(wires)
+        val out = mutableListOf<Definition>()
+
+        for (cell in ordered) {
+            if (cell.isSystem) continue
+            val text = cell.text.trim()
+            if (text.isEmpty() || (":=" !in text && "≡" !in text)) continue
+
+            val groupIdx = groups.indexOfFirst { cell.id in it }
+            fun scopeFor(isGlobal: Boolean): DefinitionScope = when {
+                isGlobal -> DefinitionScope.Global
+                groupIdx >= 0 -> DefinitionScope.Group(groupIdx + 1)
+                else -> DefinitionScope.Local
+            }
+
+            FN_ASSIGN.matchEntire(text)?.let { m ->
+                val name = m.groupValues[1]
+                if (name.lowercase() !in RESERVED) {
+                    val params = m.groupValues[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    val op = m.groupValues[3]
+                    val isGlobal = op == "≡"
+                    val body = m.groupValues[4].trim()
+                    if (body.isNotEmpty()) {
+                        out += Definition(
+                            cellId = cell.id,
+                            name = name,
+                            params = params,
+                            rawBody = body,
+                            exactDisplay = "$name(${params.joinToString(", ")}) $op $body",
+                            isGlobal = isGlobal,
+                            scope = scopeFor(isGlobal),
+                        )
+                    }
+                }
+                continue
+            }
+
+            VAR_ASSIGN.matchEntire(text)?.let { m ->
+                val name = m.groupValues[1]
+                if (name.lowercase() !in RESERVED) {
+                    val op = m.groupValues[2]
+                    val isGlobal = op == "≡"
+                    val body = m.groupValues[3].trim()
+                    if (body.isNotEmpty()) {
+                        val shown = cell.cachedExact?.takeIf { it.isNotBlank() }?.let { cached ->
+                            if ('=' in cached || '≡' in cached) cached.substringAfter('=').substringAfter('≡').trim()
+                            else cached
+                        } ?: body
+                        out += Definition(
+                            cellId = cell.id,
+                            name = name,
+                            params = emptyList(),
+                            rawBody = body,
+                            exactDisplay = "$name $op $shown",
+                            isGlobal = isGlobal,
+                            scope = scopeFor(isGlobal),
+                        )
+                    }
+                }
+            }
+        }
+        return out
     }
 
     private fun splitArgs(s: String): List<String> {

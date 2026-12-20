@@ -129,6 +129,7 @@
     <string name="export_pages_selected">Selected: %1$d</string>
     <string name="export_delete_pages">Delete selected pages</string>
     <string name="export_keep_pages">Keep only selected</string>
+    <string name="export_show_wires">Show wires</string>
     <string name="export_undo">Undo</string>
     <string name="export_redo">Redo</string>
     <string name="export_reset">Reset all</string>
@@ -201,6 +202,9 @@
     <string name="mathcad_vars">Vars (%1$d)</string>
     <string name="mathcad_vars_title">Sheet definitions</string>
     <string name="mathcad_vars_empty">Assign variables or functions with := (local) or ≡ (global), e.g. a := 5, g ≡ 9.8, f(x) := x^2 + a</string>
+    <string name="mathcad_scope_global">global</string>
+    <string name="mathcad_scope_group">group #%1$d</string>
+    <string name="mathcad_scope_local">local</string>
     <string name="mathcad_note_edit_title">Text block</string>
     <string name="mathcad_note_placeholder">Heading or engineering note…</string>
     <string name="mathcad_note_heading_toggle">Heading style</string>

@@ -128,6 +128,7 @@
     <string name="export_pages_selected">Выбрано: %1$d</string>
     <string name="export_delete_pages">Удалить выбранные страницы</string>
     <string name="export_keep_pages">Оставить только выбранные</string>
+    <string name="export_show_wires">Связи блоков</string>
     <string name="export_undo">Отменить</string>
     <string name="export_redo">Вернуть</string>
     <string name="export_reset">Сбросить всё</string>
@@ -200,6 +201,9 @@
     <string name="mathcad_vars">Переменные (%1$d)</string>
     <string name="mathcad_vars_title">Определения листа</string>
     <string name="mathcad_vars_empty">Задайте переменные через := (ниже по листу) или ≡ (глобально), например a := 5, g ≡ 9.8, f(x) := x^2 + a</string>
+    <string name="mathcad_scope_global">глобальная</string>
+    <string name="mathcad_scope_group">группа #%1$d</string>
+    <string name="mathcad_scope_local">локальная</string>
     <string name="mathcad_note_edit_title">Текстовый блок</string>
     <string name="mathcad_note_placeholder">Заголовок или инженерный комментарий…</string>
     <string name="mathcad_note_heading_toggle">Стиль заголовка</string>
