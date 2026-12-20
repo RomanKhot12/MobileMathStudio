@@ -205,6 +205,7 @@
     <string name="mathcad_scope_global">global</string>
     <string name="mathcad_scope_group">group #%1$d</string>
     <string name="mathcad_scope_local">local</string>
+    <string name="mathcad_scope_overridden">overridden</string>
     <string name="mathcad_note_edit_title">Text block</string>
     <string name="mathcad_note_placeholder">Heading or engineering note…</string>
     <string name="mathcad_note_heading_toggle">Heading style</string>

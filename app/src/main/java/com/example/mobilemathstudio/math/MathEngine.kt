@@ -151,16 +151,74 @@ object MathEngine {
             com.example.mobilemathstudio.settings.NumberDomain.Real,
     ): SolveOutcome {
         val cleaned = equations
-            .map { CasSolver.rationalizeDecimalLiterals(it.trim()) }
+            .map {
+                CasSolver.rationalizeDecimalLiterals(
+                    it.trim().replace(":=", "=").replace("≡", "="),
+                )
+            }
             .filter { it.isNotEmpty() }
         if (cleaned.size < 2) {
             return SolveOutcome.Error("System needs at least 2 equations", 0, 0)
         }
         return try {
-            if (domain == com.example.mobilemathstudio.settings.NumberDomain.Real) {
-                InequalityDomainSolver.solveSystemInequalities(cleaned)?.let { return it }
-                solveMixedEquationInequalitySystem(cleaned)?.let { return it }
+            InequalityDomainSolver.solveSystemInequalities(cleaned)?.let { return it }
+            solveMixedEquationInequalitySystem(cleaned)?.let { return it }
+
+            // Separate genuine relation rows (`=`) from bare query rows (e.g. `{x = y; x := 5; y}`
+            // or `{x := 5; y := 7; x + y}`) so Symja never trips on a non-equation row.
+            val relationRows = cleaned.filter { '=' in it }
+            val queryRows = cleaned.filter { '=' !in it }
+            if (relationRows.isNotEmpty() && queryRows.isNotEmpty()) {
+                val baseOutcome = if (relationRows.size >= 2) {
+                    SymjaEngine.solveSystem(
+                        relationRows,
+                        complex = domain == com.example.mobilemathstudio.settings.NumberDomain.Complex,
+                    )
+                } else {
+                    if (domain == com.example.mobilemathstudio.settings.NumberDomain.Complex) {
+                        solveComplex(relationRows.single())
+                    } else {
+                        solve(relationRows.single())
+                    }
+                }
+                if (baseOutcome is SolveOutcome.Solutions && baseOutcome.exactLines.none { it.isBlank() }) {
+                    val bindings = linkedMapOf<String, String>()
+                    for (line in baseOutcome.exactLines) {
+                        val eq = line.indexOf('=')
+                        if (eq > 0) {
+                            val k = line.take(eq).trim()
+                            val v = line.substring(eq + 1).trim()
+                            if (k.isNotEmpty() && v.isNotEmpty()) bindings[k] = v
+                        }
+                    }
+                    val extraExact = mutableListOf<String>()
+                    val extraDec = mutableListOf<String>()
+                    for (q in queryRows) {
+                        // Bare variable already printed in `baseOutcome` (e.g. `y` in `{x = y; x := 5; y}`)
+                        if (q in bindings) continue
+                        val substituted = com.example.mobilemathstudio.math.worksheet.WorksheetEngine.expandVariables(q, bindings)
+                        val qRes = if (domain == com.example.mobilemathstudio.settings.NumberDomain.Complex) {
+                            solveComplex(substituted)
+                        } else {
+                            solve(substituted)
+                        }
+                        if (qRes is SolveOutcome.Value) {
+                            extraExact += "$q = ${qRes.exact}"
+                            extraDec += "$q = ${qRes.decimal ?: qRes.exact}"
+                        }
+                    }
+                    if (extraExact.isEmpty()) return baseOutcome
+                    val combinedExact = baseOutcome.exactLines + extraExact
+                    val combinedDec = (baseOutcome.decimalLines ?: baseOutcome.exactLines) + extraDec
+                    return SolveOutcome.Solutions(
+                        exactLines = combinedExact,
+                        decimalLines = combinedDec.takeIf { it != combinedExact },
+                        latex = combinedExact.joinToString("; "),
+                    )
+                }
+                return baseOutcome
             }
+
             SymjaEngine.solveSystem(
                 cleaned,
                 complex = domain == com.example.mobilemathstudio.settings.NumberDomain.Complex,

@@ -40,6 +40,8 @@ object WorksheetEngine {
         val exactDisplay: String,
         val isGlobal: Boolean = false,
         val scope: DefinitionScope = if (isGlobal) DefinitionScope.Global else DefinitionScope.Local,
+        /** True when another definition of the same name appears later in the same scope. */
+        val isOverridden: Boolean = false,
     )
 
     data class EvalResult(
@@ -106,8 +108,9 @@ object WorksheetEngine {
         val group = WorksheetWiring.groupMembersOf(targetId, wires)
         val allWired = WorksheetWiring.allWiredCellIds(wires)
         if (group.size > 1) {
-            // Node-wired group scope: target sees ALL `:=` definitions inside its own connected
-            // group (ordered top-to-bottom), completely isolated from unrelated blocks on the sheet.
+            // Node-wired group scope:
+            // 1) Collect all `:=` definitions inside the connected group (ordered top-to-bottom),
+            //    completely isolated from unrelated blocks on the sheet.
             for (cell in ordered) {
                 if (cell.id == targetId || cell.isSystem || cell.id !in group) continue
                 collectDefinition(
@@ -119,6 +122,32 @@ object WorksheetEngine {
                     domain = domain,
                     useCache = true,
                 )
+            }
+            // 2) Also collect plain equations (`=`) inside the same connected group and solve
+            //    them jointly (together with any `:=` bindings) so wired blocks like
+            //    `x = 5 ── y = 7 ── x + y`, `x = y ── y = 5 ── y`, and `x = y ── x := 5 ── x + y`
+            //    resolve cleanly without re-evaluating other blocks on the sheet.
+            val groupEquations = mutableListOf<String>()
+            for (cell in ordered) {
+                if (cell.id == targetId || cell.id !in group) continue
+                if (cell.isSystem) {
+                    cell.equations.map { it.trim() }
+                        .filter { eq -> '=' in eq && !hasInequalityOp(eq) }
+                        .forEach { groupEquations += it.replace(":=", "=").replace("≡", "=") }
+                } else {
+                    val raw = cell.text.trim()
+                    if (raw.isNotEmpty() &&
+                        FN_ASSIGN.matchEntire(raw) == null &&
+                        VAR_ASSIGN.matchEntire(raw) == null &&
+                        '=' in raw &&
+                        !hasInequalityOp(raw)
+                    ) {
+                        groupEquations += raw
+                    }
+                }
+            }
+            if (groupEquations.isNotEmpty()) {
+                solveGroupEquationsIntoVariables(groupEquations, variables, functions, domain)
             }
         } else {
             // Unwired cell: layer un-wired local `:=` definitions strictly above targetId
@@ -346,6 +375,97 @@ object WorksheetEngine {
         }
     }
 
+    /** Public variable-only substitution helper reused by `MathEngine.solveSystem` query rows. */
+    internal fun expandVariables(expr: String, variables: Map<String, String>): String =
+        expand(expr, variables, emptyMap())
+
+    private fun hasInequalityOp(raw: String): Boolean =
+        '<' in raw || '>' in raw || '≤' in raw || '≥' in raw
+
+    /**
+     * Solves plain `=` equations belonging to the same Node-Wiring connected group and
+     * merges any uniquely determined variable values into [variables]:
+     * 1) Iterative single-equation propagation (`x = 5`, then `x = y` → `5 = y` → `y = 5`).
+     * 2) Joint `MathEngine.solveSystem` on any remaining coupled multi-variable equations
+     *    (e.g. `x + y = 10` and `x - y = 2` → `x = 6, y = 4`).
+     */
+    private fun solveGroupEquationsIntoVariables(
+        groupEquations: List<String>,
+        variables: MutableMap<String, String>,
+        functions: Map<String, FnDef>,
+        domain: NumberDomain,
+    ) {
+        val remaining = groupEquations.toMutableList()
+
+        // Step 1: iterative propagation of 1-unknown equations.
+        var progressed = true
+        var guard = 0
+        while (progressed && remaining.isNotEmpty() && guard < remaining.size + 4) {
+            progressed = false
+            guard++
+            val iter = remaining.iterator()
+            while (iter.hasNext()) {
+                val eq = iter.next()
+                val sub = expand(eq, variables, functions)
+                val unknowns = MathEngine.collectUnknowns(sub)
+                if (unknowns.isEmpty()) {
+                    iter.remove()
+                    continue
+                }
+                if (unknowns.size == 1) {
+                    val v = unknowns.single()
+                    val res = evaluateSingle(sub, domain)
+                    if (res is SolveOutcome.Solutions && res.exactLines.size == 1) {
+                        val line = res.exactLines.single()
+                        val eqIdx = line.indexOf('=')
+                        if (eqIdx > 0) {
+                            val name = line.take(eqIdx).trim()
+                            val rhs = line.substring(eqIdx + 1).trim()
+                            if (name == v && rhs.isNotEmpty() && name !in variables) {
+                                variables[name] = rhs
+                                iter.remove()
+                                progressed = true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Step 2: solve any remaining coupled equations jointly as a mini-system.
+        if (remaining.size >= 2) {
+            val expanded = remaining
+                .map { expand(it, variables, functions) }
+                .filter { '=' in it && MathEngine.collectUnknowns(it).isNotEmpty() }
+            if (expanded.size >= 2) {
+                val sysOutcome = MathEngine.solveSystem(expanded, domain)
+                if (sysOutcome is SolveOutcome.Solutions && sysOutcome.exactLines.none { it.isBlank() }) {
+                    val parsed = linkedMapOf<String, String>()
+                    var unique = true
+                    for (line in sysOutcome.exactLines) {
+                        val eqIdx = line.indexOf('=')
+                        if (eqIdx <= 0) {
+                            unique = false
+                            break
+                        }
+                        val name = line.take(eqIdx).trim()
+                        val rhs = line.substring(eqIdx + 1).trim()
+                        if (name.isEmpty() || rhs.isEmpty() || name in parsed) {
+                            unique = false
+                            break
+                        }
+                        parsed[name] = rhs
+                    }
+                    if (unique) {
+                        for ((k, v) in parsed) {
+                            if (k !in variables) variables[k] = v
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /** Substitutes active sheet functions and variables into [expr] with bounded recursion. */
     internal fun expand(
         expr: String,
@@ -519,7 +639,16 @@ object WorksheetEngine {
                 }
             }
         }
-        return out
+        // Flag duplicate definitions in the same scope: the bottom-most definition wins,
+        // and earlier entries with the same (name, scope) are marked `isOverridden = true`.
+        val lastIndexByKey = HashMap<Pair<String, DefinitionScope>, Int>()
+        out.forEachIndexed { idx, def ->
+            lastIndexByKey[def.name to def.scope] = idx
+        }
+        return out.mapIndexed { idx, def ->
+            val lastIdx = lastIndexByKey[def.name to def.scope] ?: idx
+            if (idx < lastIdx) def.copy(isOverridden = true) else def
+        }
     }
 
     private fun splitArgs(s: String): List<String> {

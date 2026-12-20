@@ -3,6 +3,8 @@ package com.example.mobilemathstudio.export
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import com.example.mobilemathstudio.math.worksheet.CellWire
+import com.example.mobilemathstudio.math.worksheet.WorksheetWiring
 import com.example.mobilemathstudio.ui.canvas.CellKind
 import com.example.mobilemathstudio.ui.canvas.InputCell
 
@@ -73,6 +75,7 @@ object CanvasExportLayout {
         cells: List<InputCell>,
         sizeOf: (String) -> Size,
         allowMultiplePages: Boolean,
+        wires: List<CellWire> = emptyList(),
     ): ExportLayout {
         if (cells.isEmpty()) return ExportLayout(1, emptyList())
 
@@ -108,26 +111,102 @@ object CanvasExportLayout {
             return ExportLayout(1, items)
         }
 
-        // Overflow: reading-order reflow, one column per page.
-        val scale = MIN_READABLE_SCALE
-        val ordered = cells.sortedWith(compareBy({ it.position.y }, { it.position.x }))
+        // Overflow: reading-order reflow keeping each connected Node-Wiring group
+        // as an indivisible 2D cluster so wired blocks are never split across pages
+        // when the cluster fits on a single A4 page.
+        val cellById = cells.associateBy { it.id }
+        val connectedGroups = WorksheetWiring.connectedGroups(wires)
+            .map { ids -> ids.mapNotNull { cellById[it] } }
+            .filter { it.size >= 2 }
+        val groupedIds = connectedGroups.flatMapTo(HashSet()) { group -> group.map { it.id } }
+
+        data class Cluster(val members: List<InputCell>, val rect: Rect)
+
+        val clusters = buildList {
+            for (group in connectedGroups) {
+                val r = group.fold(null as Rect?) { acc, c ->
+                    val cr = Rect(c.position, boxes.getValue(c.id))
+                    acc?.expandToInclude(cr) ?: cr
+                }!!
+                add(Cluster(group, r))
+            }
+            for (cell in cells) {
+                if (cell.id !in groupedIds) {
+                    add(Cluster(listOf(cell), Rect(cell.position, boxes.getValue(cell.id))))
+                }
+            }
+        }.sortedWith(compareBy({ it.rect.top }, { it.rect.left }))
+
         val items = mutableListOf<PageItem>()
         var page = 0
         var cursorY = MARGIN
-        for (cell in ordered) {
-            val size = boxes.getValue(cell.id)
-            val height = size.height * scale
-            if (cursorY > MARGIN && cursorY + height > PAGE_HEIGHT - MARGIN) {
-                page++
-                cursorY = MARGIN
+
+        for (cluster in clusters) {
+            if (cluster.members.size == 1) {
+                val cell = cluster.members.single()
+                val size = boxes.getValue(cell.id)
+                val scale = minOf(MIN_READABLE_SCALE, usableW / size.width.coerceAtLeast(1f))
+                val height = size.height * scale
+                if (cursorY > MARGIN && cursorY + height > PAGE_HEIGHT - MARGIN) {
+                    page++
+                    cursorY = MARGIN
+                }
+                items += PageItem(
+                    cellId = cell.id,
+                    page = page,
+                    offset = Offset(MARGIN, cursorY),
+                    scale = scale * cell.scale,
+                )
+                cursorY += height + GAP
+            } else {
+                // Multi-cell Node-Wiring cluster: preserve relative 2D positions and keep
+                // all members together on one page whenever the cluster fits on an A4 page.
+                val cRect = cluster.rect
+                val widthFit = usableW / cRect.width.coerceAtLeast(1f)
+                val heightFit = usableH / cRect.height.coerceAtLeast(1f)
+                val clusterScale = minOf(MIN_READABLE_SCALE, widthFit, heightFit).coerceAtLeast(0.22f)
+                val clusterHeight = cRect.height * clusterScale
+
+                if (clusterHeight <= usableH + 1f) {
+                    if (cursorY > MARGIN && cursorY + clusterHeight > PAGE_HEIGHT - MARGIN) {
+                        page++
+                        cursorY = MARGIN
+                    }
+                    val clusterBaseY = cursorY
+                    for (cell in cluster.members.sortedWith(compareBy({ it.position.y }, { it.position.x }))) {
+                        items += PageItem(
+                            cellId = cell.id,
+                            page = page,
+                            offset = Offset(
+                                MARGIN + (cell.position.x - cRect.left) * clusterScale,
+                                clusterBaseY + (cell.position.y - cRect.top) * clusterScale,
+                            ),
+                            scale = clusterScale * cell.scale,
+                        )
+                    }
+                    cursorY += clusterHeight + GAP * 1.4f
+                } else {
+                    // Extremely tall cluster that cannot physically fit on one page even scaled:
+                    // fall back gracefully to reading-order reflow.
+                    val ordered = cluster.members.sortedWith(compareBy({ it.position.y }, { it.position.x }))
+                    for (cell in ordered) {
+                        val size = boxes.getValue(cell.id)
+                        val scale = minOf(MIN_READABLE_SCALE, usableW / size.width.coerceAtLeast(1f))
+                        val height = size.height * scale
+                        if (cursorY > MARGIN && cursorY + height > PAGE_HEIGHT - MARGIN) {
+                            page++
+                            cursorY = MARGIN
+                        }
+                        items += PageItem(
+                            cellId = cell.id,
+                            page = page,
+                            offset = Offset(MARGIN, cursorY),
+                            scale = scale * cell.scale,
+                        )
+                        cursorY += height + GAP
+                    }
+                }
             }
-            items += PageItem(
-                cellId = cell.id,
-                page = page,
-                offset = Offset(MARGIN, cursorY),
-                scale = scale * cell.scale,
-            )
-            cursorY += height + GAP
         }
         return ExportLayout(page + 1, items)
     }

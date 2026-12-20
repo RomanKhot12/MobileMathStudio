@@ -171,11 +171,11 @@ fun ExportScreen(
     var busy by remember { mutableStateOf(false) }
 
     val history = remember {
-        ExportHistory(CanvasExportLayout.auto(cells, sizeOf, allowMultiplePages = true))
+        ExportHistory(CanvasExportLayout.auto(cells, sizeOf, allowMultiplePages = true, wires = wires))
     }
     val multiPage = format == ExportFormat.Pdf
-    LaunchedEffect(cells, multiPage) {
-        history.rebase(CanvasExportLayout.auto(cells, sizeOf, allowMultiplePages = multiPage))
+    LaunchedEffect(cells, wires, multiPage) {
+        history.rebase(CanvasExportLayout.auto(cells, sizeOf, allowMultiplePages = multiPage, wires = wires))
         selection = null
         pageSelectMode = false
         checkedPages = emptySet()
@@ -313,6 +313,8 @@ fun ExportScreen(
                         val selectedHere = selection?.let { current ->
                             layout.items.any { it.cellId == current.cellId && it.page == index }
                         } == true
+                        val pageItemBounds = remember(index) { mutableStateMapOf<String, Rect>() }
+                        var pageCoords by remember(index) { mutableStateOf<LayoutCoordinates?>(null) }
                         PageSurface(
                             index = index,
                             layer = graphicsLayer,
@@ -323,10 +325,13 @@ fun ExportScreen(
                                 checkedPages = if (on) checkedPages + index else checkedPages - index
                             },
                             onBackgroundTap = { selection = null },
+                            onPageCoords = { pageCoords = it },
                             overlay = {
                                 if (selectedHere) {
                                     SelectionBar(
-                                        anchor = itemBounds[selection?.cellId] ?: Rect.Zero,
+                                        anchor = pageItemBounds[selection?.cellId]
+                                            ?: itemBounds[selection?.cellId]
+                                            ?: Rect.Zero,
                                         page = Size(pageWidthPx, pageWidthPx * 297f / 210f),
                                         wholeBlock = selection?.part == null,
                                         accent = accent,
@@ -345,7 +350,9 @@ fun ExportScreen(
                                     ExportWireOverlay(
                                         wires = pageWires,
                                         allWires = wires,
-                                        boundsById = itemBounds,
+                                        boundsById = pageItemBounds,
+                                        pageWidthDp = pageWidthDp,
+                                        pageHeightDp = pageWidthDp * 297f / 210f,
                                     )
                                 }
                             }
@@ -360,7 +367,11 @@ fun ExportScreen(
                                         accent = accent,
                                         interactive = !pageSelectMode,
                                         selection = selection?.takeIf { it.cellId == item.cellId },
+                                        pageCoords = pageCoords,
                                         onBounds = { bounds ->
+                                            if (pageItemBounds[item.cellId] != bounds) {
+                                                pageItemBounds[item.cellId] = bounds
+                                            }
                                             if (itemBounds[item.cellId] != bounds) {
                                                 itemBounds[item.cellId] = bounds
                                             }
@@ -422,6 +433,7 @@ private fun PageSurface(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     onBackgroundTap: () -> Unit,
+    onPageCoords: (LayoutCoordinates) -> Unit,
     overlay: @Composable BoxScope.() -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
@@ -436,6 +448,7 @@ private fun PageSurface(
                 .aspectRatio(210f / 297f)
                 .clip(RoundedCornerShape(4.dp))
                 .background(Color.White)
+                .onGloballyPositioned { onPageCoords(it) }
                 .drawWithContent {
                     layer.record { this@drawWithContent.drawContent() }
                     drawLayer(layer)
@@ -489,6 +502,7 @@ private fun PageFormula(
     accent: Color,
     interactive: Boolean,
     selection: ExportSelection?,
+    pageCoords: LayoutCoordinates?,
     onBounds: (Rect) -> Unit,
     onTap: (BlockPart?) -> Unit,
     onDragStart: () -> Unit,
@@ -504,11 +518,22 @@ private fun PageFormula(
     // The gesture coroutine outlives recompositions, so everything it reads has
     // to come from a live handle rather than a captured copy.
     val live by rememberUpdatedState(item)
+    val livePageCoords by rememberUpdatedState(pageCoords)
     val tap by rememberUpdatedState(onTap)
     val dragStart by rememberUpdatedState(onDragStart)
     val drag by rememberUpdatedState(onDrag)
     val pinch by rememberUpdatedState(onPinch)
     val dragEnd by rememberUpdatedState(onDragEnd)
+
+    LaunchedEffect(pageCoords, blockCoords, item.offset, item.scale) {
+        val pc = pageCoords ?: return@LaunchedEffect
+        val bc = blockCoords ?: return@LaunchedEffect
+        if (pc.isAttached && bc.isAttached) {
+            runCatching { pc.localBoundingBoxOf(bc, clipBounds = false) }
+                .getOrNull()
+                ?.let(onBounds)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -524,9 +549,16 @@ private fun PageFormula(
                 scaleY = scale
                 transformOrigin = TransformOrigin(0f, 0f)
             }
-            .onGloballyPositioned {
-                blockCoords = it
-                onBounds(it.boundsInParent())
+            .onGloballyPositioned { coords ->
+                blockCoords = coords
+                val pc = livePageCoords
+                val exactBounds = if (pc != null && pc.isAttached && coords.isAttached) {
+                    runCatching { pc.localBoundingBoxOf(coords, clipBounds = false) }
+                        .getOrElse { coords.boundsInParent() }
+                } else {
+                    coords.boundsInParent()
+                }
+                onBounds(exactBounds)
             }
             .then(
                 if (!interactive) {
@@ -917,14 +949,17 @@ private fun ExportWireOverlay(
     wires: List<CellWire>,
     allWires: List<CellWire>,
     boundsById: Map<String, Rect>,
+    pageWidthDp: androidx.compose.ui.unit.Dp,
+    pageHeightDp: androidx.compose.ui.unit.Dp,
 ) {
     val path = remember { Path() }
     val cornerFx = remember { PathEffect.cornerPathEffect(10f) }
-    Canvas(modifier = Modifier.fillMaxSize()) {
+    Canvas(modifier = Modifier.size(width = pageWidthDp, height = pageHeightDp)) {
         val strokeWidth = 2.dp.toPx()
         val borderWidth = 1.4.dp.toPx()
         val portRadius = 3.2.dp.toPx()
         val pad = 4.dp.toPx()
+        val clearance = 7.dp.toPx()
         val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
 
         val drawnCards = HashSet<String>()
@@ -934,19 +969,33 @@ private fun ExportWireOverlay(
             val colorIdx = WorksheetWiring.groupColorIndex(wire.fromId, allWires, EXPORT_WIRE_PALETTE.size) ?: 0
             val color = EXPORT_WIRE_PALETTE[colorIdx % EXPORT_WIRE_PALETTE.size]
 
-            for ((id, rect) in listOf(wire.fromId to from, wire.toId to to)) {
+            val fromBox = Rect(from.left - pad, from.top - pad, from.right + pad, from.bottom + pad)
+            val toBox = Rect(to.left - pad, to.top - pad, to.right + pad, to.bottom + pad)
+
+            for ((id, box) in listOf(wire.fromId to fromBox, wire.toId to toBox)) {
                 if (drawnCards.add(id)) {
                     drawRoundRect(
                         color = color.copy(alpha = 0.45f),
-                        topLeft = Offset(rect.left - pad, rect.top - pad),
-                        size = Size(rect.width + pad * 2, rect.height + pad * 2),
+                        topLeft = Offset(box.left, box.top),
+                        size = Size(box.width, box.height),
                         cornerRadius = corner,
                         style = Stroke(width = borderWidth),
                     )
                 }
             }
 
-            val pts = WorksheetWiring.orthogonalGridRoute(from, to, gridStep = 16f)
+            // Route strictly around every other card on the same page so wires never cross text.
+            val obstacles = boundsById.entries
+                .filter { (id, _) -> id != wire.fromId && id != wire.toId }
+                .map { (_, r) -> Rect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad) }
+            val pts = WorksheetWiring.obstacleAwareRoute(
+                from = fromBox,
+                to = toBox,
+                obstacles = obstacles,
+                clearance = clearance,
+                pageWidth = size.width,
+                gridStep = 12f,
+            )
             if (pts.size < 2) continue
             path.reset()
             path.moveTo(pts.first().x, pts.first().y)

@@ -848,6 +848,8 @@ object SymjaEngine {
     /** Convert app keyboard syntax into Symja input. */
     fun toSymjaInput(raw: String): String {
         var s = raw.trim()
+            .replace(":=", "=")
+            .replace("≡", "=")
             .replace("÷", "/")
             .replace("×", "*")
             .replace("·", "*")

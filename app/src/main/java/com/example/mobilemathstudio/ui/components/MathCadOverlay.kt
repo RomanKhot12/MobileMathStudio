@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Grid4x4
 import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -147,13 +148,18 @@ fun MathCadWorksheetRibbon(
                                 WorksheetEngine.DefinitionScope.Local ->
                                     stringResource(R.string.mathcad_scope_local)
                             }
+                            val warnColor = if (pixel) scheme.error else Color(0xFFFFB74D)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(
-                                        if (pixel) scheme.surfaceContainerHighest
-                                        else accent.copy(alpha = 0.12f),
+                                        when {
+                                            def.isOverridden && pixel -> scheme.errorContainer.copy(alpha = 0.45f)
+                                            def.isOverridden -> Color(0xFFFFB74D).copy(alpha = 0.14f)
+                                            pixel -> scheme.surfaceContainerHighest
+                                            else -> accent.copy(alpha = 0.12f)
+                                        },
                                     )
                                     .clickable {
                                         showVarsDialog = false
@@ -163,25 +169,57 @@ fun MathCadWorksheetRibbon(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text(
-                                    text = def.exactDisplay,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
+                                Row(
                                     modifier = Modifier.weight(1f, fill = false),
-                                )
-                                Text(
-                                    text = scopeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (pixel) scheme.primary else accent,
-                                    modifier = Modifier
-                                        .padding(start = 8.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (pixel) scheme.primaryContainer.copy(alpha = 0.65f)
-                                            else accent.copy(alpha = 0.16f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (def.isOverridden) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.WarningAmber,
+                                            contentDescription = stringResource(R.string.mathcad_scope_overridden),
+                                            tint = warnColor,
+                                            modifier = Modifier.size(16.dp),
                                         )
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
+                                    }
+                                    Text(
+                                        text = def.exactDisplay,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(
+                                            alpha = if (def.isOverridden) 0.62f else 1f,
+                                        ),
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.padding(start = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (def.isOverridden) {
+                                        Text(
+                                            text = stringResource(R.string.mathcad_scope_overridden),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = warnColor,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(warnColor.copy(alpha = 0.16f))
+                                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = scopeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (pixel) scheme.primary else accent,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (pixel) scheme.primaryContainer.copy(alpha = 0.65f)
+                                                else accent.copy(alpha = 0.16f),
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
                             }
                         }
                     }

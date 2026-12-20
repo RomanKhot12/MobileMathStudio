@@ -204,6 +204,7 @@
     <string name="mathcad_scope_global">глобальная</string>
     <string name="mathcad_scope_group">группа #%1$d</string>
     <string name="mathcad_scope_local">локальная</string>
+    <string name="mathcad_scope_overridden">переопределено</string>
     <string name="mathcad_note_edit_title">Текстовый блок</string>
     <string name="mathcad_note_placeholder">Заголовок или инженерный комментарий…</string>
     <string name="mathcad_note_heading_toggle">Стиль заголовка</string>
