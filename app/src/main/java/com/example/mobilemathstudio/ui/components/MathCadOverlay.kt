@@ -80,46 +80,69 @@ fun MathCadWorksheetRibbon(
     onJumpToCell: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
+    val pixel = true
     val dark = LocalIsDarkTheme.current
+    val glassEnabled = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassEnabled.current
+    val backdropState = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassBackdrop.current
     val accent = LocalAccentColor.current
     val scheme = MaterialTheme.colorScheme
     var showVarsDialog by remember { mutableStateOf(false) }
 
-    val containerBg = when {
-        pixel -> scheme.surfaceContainerHigh
-        dark -> Color(0xD91A202C)
-        else -> Color(0xE8F4F7FC)
-    }
-    val containerBorder = if (dark) Color.White.copy(alpha = 0.14f) else WinLightTextPrimary.copy(alpha = 0.12f)
     val shape = RoundedCornerShape(28.dp)
+    val pillTint = remember(scheme.surfaceContainerHigh, scheme.primary, dark) {
+        com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.themeTint(
+            scheme.surfaceContainerHigh,
+            scheme.primary,
+            dark,
+        )
+    }
+    val pillParams = remember(dark, pillTint) {
+        com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.floatingPill(dark, pillTint)
+    }
 
-    Row(
-        modifier = modifier
-            .clip(shape)
-            .background(containerBg)
-            .then(if (pixel) Modifier else Modifier.border(1.dp, containerBorder, shape))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RibbonChip(
-            label = stringResource(R.string.mathcad_note),
-            icon = if (pixel) Icons.Rounded.TextFields else Icons.Outlined.TextFields,
-            active = false,
-            pixel = pixel,
-            dark = dark,
-            accent = accent,
-            onClick = onAddNote,
-        )
-        RibbonChip(
-            label = stringResource(R.string.mathcad_vars, definitions.size),
-            active = definitions.isNotEmpty(),
-            pixel = pixel,
-            dark = dark,
-            accent = accent,
-            onClick = { showVarsDialog = true },
-        )
+    val ribbonRow: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RibbonChip(
+                label = stringResource(R.string.mathcad_note),
+                icon = Icons.Rounded.TextFields,
+                active = false,
+                pixel = pixel,
+                dark = dark,
+                accent = accent,
+                onClick = onAddNote,
+            )
+            RibbonChip(
+                label = stringResource(R.string.mathcad_vars, definitions.size),
+                active = definitions.isNotEmpty(),
+                pixel = pixel,
+                dark = dark,
+                accent = accent,
+                onClick = { showVarsDialog = true },
+            )
+        }
+    }
+
+    if (glassEnabled && backdropState != null) {
+        com.example.mobilemathstudio.ui.glass.LiquidGlassSurface(
+            backdropState = backdropState,
+            params = pillParams,
+            drawOuterShadow = true,
+            modifier = modifier,
+        ) {
+            ribbonRow()
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(scheme.surfaceContainerHigh),
+        ) {
+            ribbonRow()
+        }
     }
 
     if (showVarsDialog) {

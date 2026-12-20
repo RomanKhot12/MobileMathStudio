@@ -177,38 +177,50 @@ class RealVsComplexContractTest {
     // 10. e^x = -1
     @Test
     fun case10_exponentialNegativeRhs() {
-        assertNoRealSolution("e^x = -1", MathEngine.solve("e^x = -1"))
+        val real = MathEngine.solve("e^x = -1")
+        assertNoRealSolution("e^x = -1", real)
+        assertEquals(SolveMessages.NO_REAL, (real as SolveOutcome.Info).message)
 
         val complex = MathEngine.solveComplex("e^x = -1") as SolveOutcome.Solutions
-        val joined = compact(complex.exactLines.joinToString(","))
+        val raw = complex.exactLines.joinToString(",")
+        val joined = compact(raw)
+        assertFalse("Must not contain raw '*' in e^x=-1: $raw", "*" in raw)
         assertTrue(
-            "Expected iπ or πi in complex answer for e^x=-1, got $joined",
+            "Expected iπ or πi in complex answer for e^x=-1, got $raw",
             "iπ" in joined || "πi" in joined,
         )
+        assertTrue("Expected periodic domain `k ∈ ℤ` in `$raw`", "k ∈ ℤ" in raw)
     }
 
     // 11. sin(x) = 2
     @Test
     fun case11_sineGreaterThanOne() {
-        assertNoRealSolution("sin(x) = 2", MathEngine.solve("sin(x) = 2"))
+        val real = MathEngine.solve("sin(x) = 2")
+        assertNoRealSolution("sin(x) = 2", real)
+        assertEquals(SolveMessages.NO_REAL, (real as SolveOutcome.Info).message)
 
         val complex = MathEngine.solveComplex("sin(x) = 2")
         assertTrue("Expected complex Solutions for sin(x)=2, got $complex", complex is SolveOutcome.Solutions)
-        val joined = compact((complex as SolveOutcome.Solutions).exactLines.joinToString(","))
-        assertTrue("Expected imaginary unit in sin(x)=2 complex solution, got $joined", "i" in joined)
-        assertFalse("Must not leak raw Re/Im wrapper: $joined", "Re(" in joined || "Im(" in joined)
+        val raw = (complex as SolveOutcome.Solutions).exactLines.joinToString(",")
+        assertFalse("Must use lowercase `arcsin(`, not `ArcSin(`: $raw", "ArcSin(" in raw)
+        assertTrue("Expected `arcsin(2)` or `i` in sin(x)=2 complex solution, got $raw", "arcsin(2)" in raw || "i" in compact(raw))
+        assertTrue("Expected periodic domain `k ∈ ℤ` in `$raw`", "k ∈ ℤ" in raw)
+        assertFalse("Must not leak raw Re/Im wrapper: $raw", "Re(" in raw || "Im(" in raw)
     }
 
     // 12. (1 + 2i)/(3 - 4i)
     @Test
     fun case12_complexFractionDivision() {
         // Real mode must NEVER leak an imaginary answer.
-        assertNoRealSolution("(1+2i)/(3-4i)", MathEngine.solve("(1 + 2i)/(3 - 4i)"))
+        val real = MathEngine.solve("(1 + 2i)/(3 - 4i)")
+        assertNoRealSolution("(1+2i)/(3-4i)", real)
+        assertEquals(SolveMessages.NO_REAL, (real as SolveOutcome.Info).message)
 
         val complex = MathEngine.solveComplex("(1 + 2i)/(3 - 4i)") as SolveOutcome.Value
         val c = compact(complex.exact)
         assertTrue("Expected -1/5 in $c", "-1/5" in c)
         assertTrue("Expected 2/5 and i in $c", "2/5" in c && "i" in c)
+        assertFalse("Must not wrap simple fraction `2/5` in redundant parens: ${complex.exact}", "(" in complex.exact || ")" in complex.exact)
     }
 
     // 13. z + 2*conj(z) = 6 + 3i

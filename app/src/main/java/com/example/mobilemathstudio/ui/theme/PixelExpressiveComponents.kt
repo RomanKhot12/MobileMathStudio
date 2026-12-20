@@ -304,6 +304,9 @@ fun PixelExpressiveMenuPill(
     content: @Composable RowScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalIsDarkTheme.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val backdropState = LocalLiquidGlassBackdrop.current
     val motionOn = LocalAnimationsEnabled.current
     val pop = remember { Animatable(if (motionOn) 0f else 1f) }
     LaunchedEffect(motionOn) {
@@ -314,23 +317,49 @@ fun PixelExpressiveMenuPill(
         }
     }
     val shape = RoundedCornerShape(28.dp)
-    Row(
-        modifier = modifier
-            .graphicsLayer {
-                val p = pop.value
-                val s = 0.84f + 0.16f * p
-                scaleX = s
-                scaleY = s
-                translationY = (1f - p) * 14f
-                alpha = p.coerceIn(0f, 1f)
-            }
-            .clip(shape)
-            .background(scheme.surfaceContainerHighest)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    val popMod = modifier.graphicsLayer {
+        val p = pop.value
+        val s = 0.84f + 0.16f * p
+        scaleX = s
+        scaleY = s
+        translationY = (1f - p) * 14f
+        alpha = p.coerceIn(0f, 1f)
+    }
+    if (glassEnabled && backdropState != null) {
+        val tint = remember(scheme.surfaceContainerHighest, scheme.primary, dark) {
+            com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.themeTint(
+                scheme.surfaceContainerHighest,
+                scheme.primary,
+                dark,
+            )
+        }
+        val params = remember(dark, tint) {
+            com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.floatingPill(dark, tint)
+        }
+        com.example.mobilemathstudio.ui.glass.LiquidGlassSurface(
+            backdropState = backdropState,
+            params = params,
+            drawOuterShadow = true,
+            modifier = popMod,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
+    } else {
+        Row(
+            modifier = popMod
+                .clip(shape)
+                .background(scheme.surfaceContainerHighest)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
 }
 
 /**

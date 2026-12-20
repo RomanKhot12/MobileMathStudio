@@ -15,27 +15,25 @@ import org.junit.Test
 class PixelThemeTest {
 
     @Test
-    fun versionIs017AndLiquidGlassStaysTheDefault() {
-        assertEquals("0.1.11.3", APP_VERSION_NAME)
+    fun versionIs0112AndUnifiedExpressiveWithLiquidGlassStaysTheDefault() {
+        assertEquals("0.1.12", APP_VERSION_NAME)
         val fresh = AppSettings()
-        assertEquals(DesignStyle.LiquidGlass, fresh.designStyle)
+        assertEquals(DesignStyle.GooglePixel, fresh.designStyle)
         assertEquals(PixelPalette.System, fresh.pixelPalette)
         assertTrue(fresh.liquidGlassEnabled)
     }
 
     @Test
-    fun pixelStyleDoesNotClearTheStoredGlassSwitch() {
-        val pixel = AppSettings(
-            designStyle = DesignStyle.GooglePixel,
+    fun togglingLiquidGlassPreservesPaletteSelection() {
+        val withGlass = AppSettings(
             pixelPalette = PixelPalette.SageMint,
             liquidGlassEnabled = true,
         )
-        assertEquals(DesignStyle.GooglePixel, pixel.designStyle)
-        assertEquals(PixelPalette.SageMint, pixel.pixelPalette)
-        assertTrue(pixel.liquidGlassEnabled)
-        val back = pixel.copy(designStyle = DesignStyle.LiquidGlass)
-        assertEquals(DesignStyle.LiquidGlass, back.designStyle)
-        assertTrue(back.liquidGlassEnabled)
+        assertEquals(PixelPalette.SageMint, withGlass.pixelPalette)
+        assertTrue(withGlass.liquidGlassEnabled)
+        val flat = withGlass.copy(liquidGlassEnabled = false)
+        assertEquals(PixelPalette.SageMint, flat.pixelPalette)
+        assertEquals(false, flat.liquidGlassEnabled)
     }
 
     @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)

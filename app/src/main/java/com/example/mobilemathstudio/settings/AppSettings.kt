@@ -54,9 +54,9 @@ data class AppSettings(
     val answerLayout: AnswerLayout = AnswerLayout.Column,
     /** Digits after the decimal shown by the ≈ toggle. */
     val decimalPlaces: Int = DecimalDisplay.DEFAULT_PLACES,
-    /** Master switch for GPU Liquid Glass shaders & hardware backdrop blur. */
+    /** Master switch for GPU Liquid Glass shaders & hardware backdrop blur over M3 Expressive. */
     val liquidGlassEnabled: Boolean = true,
-    val designStyle: DesignStyle = DesignStyle.LiquidGlass,
+    val designStyle: DesignStyle = DesignStyle.GooglePixel,
     val pixelPalette: PixelPalette = PixelPalette.System,
     /** ℝ by default. ℂ is a separate engine branch and never changes the real solver. */
     val numberDomain: NumberDomain = NumberDomain.Real,

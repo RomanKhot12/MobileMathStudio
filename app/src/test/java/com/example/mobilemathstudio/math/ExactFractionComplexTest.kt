@@ -99,7 +99,7 @@ class ExactFractionComplexTest {
     fun complexQuadraticsUseCanonicalFractions() {
         assertComplexRoots("x^2 + 1 = 0", "i", "-i")
         assertComplexRoots("x^2 + 2x + 5 = 0", "-1 + 2i", "-1 - 2i")
-        assertComplexRoots("2x^2 + 2x + 1 = 0", "-1/2 + (1/2)i", "-1/2 - (1/2)i")
+        assertComplexRoots("2x^2 + 2x + 1 = 0", "-1/2 + 1/2 i", "-1/2 - 1/2 i")
         assertComplexRoots("ix - 3 = 0", "-3i")
         assertComplexRoots("i*x - 3 = 0", "-3i")
         assertComplexRoots("0.5x^2 + 0.5 = 0", "i", "-i")

@@ -374,7 +374,8 @@ object CasSolver {
         val b = safeEval(right, emptyMap()) ?: return null
         val a = safeEval(pow.base, emptyMap()) ?: return null
         if (a <= 0.0 || abs(a - 1.0) < 1e-12) return null
-        if (b <= 0.0) return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+        if (b < 0.0) return SolveOutcome.Info(SolveMessages.NO_REAL)
+        if (b == 0.0) return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
         val logVal = ln(b) / ln(a)
         val roots = numericRoots("(${pow.exp})-($logVal)", variable)
             .filter { x -> satisfiesEquation(left, right, variable, x) }

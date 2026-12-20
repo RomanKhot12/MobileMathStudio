@@ -136,8 +136,7 @@ fun MathCadApp() {
     val performanceMonitor = rememberPerformanceMonitor()
     val performance = rememberPerformanceSnapshot(settings.performanceMode, performanceMonitor)
     typeCanvas.animationsEnabled =
-        settings.designStyle == com.example.mobilemathstudio.settings.DesignStyle.GooglePixel ||
-            performance.animationsEnabled
+        !settings.liquidGlassEnabled || performance.animationsEnabled
     val drawerState = rememberDrawerState(initialValue = androidx.compose.material3.DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -248,20 +247,11 @@ fun MathCadApp() {
         decimalPlaces = settings.decimalPlaces,
         language = settings.language,
         liquidGlassEnabled = settings.liquidGlassEnabled,
-        designStyle = settings.designStyle,
         pixelPalette = settings.pixelPalette,
     ) {
-        val dark = LocalIsDarkTheme.current
-        val pixel = settings.designStyle == com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
-        val canvasBg = if (pixel) {
-            androidx.compose.material3.MaterialTheme.colorScheme.surface
-        } else if (dark) {
-            WinCanvas
-        } else {
-            WinLightCanvas
-        }
+        val canvasBg = androidx.compose.material3.MaterialTheme.colorScheme.surface
         val backdropState = rememberLiquidGlassBackdropState(opaqueGroundColor = canvasBg)
-        // Top bar refracts live canvas pan, zoom, and moving/editing formulas in real time.
+        // Live glass surfaces (top bar, drawer, keyboard dock, pills) refract pan, zoom & editing.
         backdropState.redrawObserver = {
             @Suppress("UNUSED_EXPRESSION")
             typeCanvas.pan
@@ -270,20 +260,29 @@ fun MathCadApp() {
             @Suppress("UNUSED_EXPRESSION")
             typeCanvas.cells
         }
-        val captureBackdrop = !pixel && settings.liquidGlassEnabled && performance.glassQuality != GlassQuality.Scrim
+        val captureBackdrop = settings.liquidGlassEnabled && performance.glassQuality != GlassQuality.Scrim
 
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.example.mobilemathstudio.ui.theme.LocalLiquidGlassBackdrop provides backdropState,
+        ) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             gesturesEnabled = drawerState.isOpen,
+            scrimColor = if (settings.liquidGlassEnabled) {
+                Color.Black.copy(alpha = 0.22f)
+            } else {
+                androidx.compose.material3.DrawerDefaults.scrimColor
+            },
             drawerContent = {
                 ModalDrawerSheet(
                     drawerContainerColor = Color.Transparent,
-                    drawerContentColor = if (pixel) androidx.compose.material3.MaterialTheme.colorScheme.onSurface else if (dark) Color.White else WinLightTextPrimary,
+                    drawerContentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
                 ) {
                     SettingsPanel(
                         settings = settings,
                         performance = performance,
                         onSettingsChange = { settings = it },
+                        backdropState = backdropState,
                     )
                 }
             },
@@ -291,7 +290,7 @@ fun MathCadApp() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (pixel) canvasBg else if (dark) WinBlack else WinLightCanvas),
+                    .background(canvasBg),
             ) {
                 val density = LocalDensity.current
                 val statusTopDp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -464,7 +463,7 @@ fun MathCadApp() {
                             ) {
                                 Text(
                                     text = stringResource(R.string.clear_canvas_confirm),
-                                    color = if (pixel) androidx.compose.material3.MaterialTheme.colorScheme.error else if (dark) WinDanger else WinLightDanger,
+                                    color = androidx.compose.material3.MaterialTheme.colorScheme.error,
                                 )
                             }
                         },
@@ -492,8 +491,8 @@ fun MathCadApp() {
             ModalBottomSheet(
                 onDismissRequest = { showCanvasSheet = false },
                 sheetState = sheetState,
-                containerColor = if (pixel) scheme.surfaceContainerLow else if (dark) Color(0xFF161618) else WinLightCanvas,
-                contentColor = if (pixel) scheme.onSurface else if (dark) Color.White else WinLightTextPrimary,
+                containerColor = scheme.surfaceContainerLow,
+                contentColor = scheme.onSurface,
             ) {
                 CanvasManagerContent(
                     canvases = canvases,
@@ -624,6 +623,7 @@ fun MathCadApp() {
                 wires = typeCanvas.wires,
                 onClose = { showExport = false },
             )
+        }
         }
     }
 }

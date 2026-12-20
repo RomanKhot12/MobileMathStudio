@@ -186,8 +186,9 @@ fun MathKeyboard(
     var script by remember { mutableStateOf(LetterScript.Latin) }
     val accent = LocalAccentColor.current
     val dark = LocalIsDarkTheme.current
-    val pixel = LocalDesignStyle.current == DesignStyle.GooglePixel
-    val glassEnabled = LocalLiquidGlassEnabled.current && !pixel
+    val pixel = true
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val scheme = MaterialTheme.colorScheme
     val animationsEnabled = LocalAnimationsEnabled.current
     val density = LocalDensity.current
     val screenWidthPx = LocalView.current.resources.displayMetrics.widthPixels.toFloat()
@@ -229,31 +230,13 @@ fun MathKeyboard(
         }
     }
 
-    val dockGlassParams = remember(dark) {
-        LiquidGlassParams(
-            blurRadiusDp = LiquidGlassPresets.SHARED_BLUR_RADIUS_DP,
-            rimCrispness = 0.28f,
-            refractionStrength = 0.09f,
-            bevelWidthDp = 9f,
-            ior = 1.65f,
-            dispersion = 0.055f,
-            mirrorStrength = 0.45f,
-            mirrorAxisDp = 12f,
-            lightAngleDeg = 138f,
-            highlightIntensity = if (dark) 0.52f else 0.72f,
-            highlightWidthDp = 1.6f,
-            shadowIntensity = 0.35f,
-            fresnelIntensity = 0.42f,
-            tintAlpha = if (dark) 0.34f else 0.46f,
-            saturationBoost = 1.12f,
-            darkGlass = dark,
-            cornerRadiusDp = 28f,
-            shapeKind = GlassShapeKind.ROUNDED_CARD,
-        )
+    val dockTint = remember(scheme.surfaceContainerLow, scheme.primary, dark) {
+        LiquidGlassPresets.themeTint(scheme.surfaceContainerLow, scheme.primary, dark)
+    }
+    val dockGlassParams = remember(dark, dockTint) {
+        LiquidGlassPresets.keyboardDock(dark = dark, tintColor = dockTint)
     }
     val dockShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    val fallbackGlassDockBg = if (dark) Color(0xD8141822) else Color(0xE8F1F5FB)
-    val fallbackGlassDockRim = if (dark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.78f)
 
     Box(
         modifier = modifier
@@ -386,44 +369,30 @@ fun MathKeyboard(
             }
         }
 
-        // Single unified keyboard surface:
-        // - Google Pixel: clean tonal M3 Expressive surfaceContainerLow dock.
-        // - Liquid Glass: ONE unified LiquidGlassSurface panel wrapping lightweight expressive keys
-        //   (eliminates 36+ per-key shaders for locked 60/120 FPS).
-        when {
-            pixel -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(dockShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
-                ) {
-                    keyboardBody()
-                }
+        // Unified M3 Expressive keyboard surface:
+        // - Liquid Glass ON: ONE single LiquidGlassSurface panel with rounded top corners
+        //   wrapping lightweight M3 Expressive keys (zero per-key shaders → locked 60 FPS!).
+        // - Liquid Glass OFF: clean flat tonal M3 Expressive surfaceContainerLow dock.
+        if (glassEnabled && backdropState != null) {
+            LiquidGlassSurface(
+                backdropState = backdropState,
+                params = dockGlassParams,
+                drawOuterShadow = false,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+                    .clip(dockShape),
+            ) {
+                keyboardBody()
             }
-            glassEnabled && backdropState != null -> {
-                LiquidGlassSurface(
-                    backdropState = backdropState,
-                    params = dockGlassParams,
-                    drawOuterShadow = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp)
-                        .clip(dockShape),
-                ) {
-                    keyboardBody()
-                }
-            }
-            else -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(dockShape)
-                        .background(fallbackGlassDockBg)
-                        .border(1.dp, fallbackGlassDockRim, dockShape),
-                ) {
-                    keyboardBody()
-                }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(dockShape)
+                    .background(scheme.surfaceContainerLow),
+            ) {
+                keyboardBody()
             }
         }
 
@@ -905,10 +874,18 @@ private fun RowScope.MathKey(
         animationSpec = PixelMotion.effects(animationsEnabled),
         label = "glass-key-fill",
     )
-    val keyFill = when {
+    val rawKeyFill = when {
         pixel && highlightImaginary -> scheme.primaryContainer
         pixel -> pixelFill
         else -> glassKeyFill
+    }
+    // Slight translucency on M3 Expressive keys when Liquid Glass dock is ON (zero per-key shaders).
+    val keyFill = if (pixel && glassLook) {
+        val alpha = if (pixelGroup == com.example.mobilemathstudio.ui.theme.PixelKeyGroup.Confirm) 0.94f
+        else if (dark) 0.78f else 0.84f
+        rawKeyFill.copy(alpha = alpha)
+    } else {
+        rawKeyFill
     }
     val keyInk = when {
         pixel && highlightImaginary -> scheme.onPrimaryContainer

@@ -75,117 +75,20 @@ fun FloatingTopBar(
     settingsOpen: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (com.example.mobilemathstudio.ui.theme.LocalDesignStyle.current ==
-        com.example.mobilemathstudio.settings.DesignStyle.GooglePixel
-    ) {
-        PixelFloatingTopBar(
-            settingsOpen = settingsOpen,
-            onOpenSettings = onOpenSettings,
-            onOpenCanvasManager = onOpenCanvasManager,
-            onImportLatex = onImportLatex,
-            onInsertImage = onInsertImage,
-            onExport = onExport,
-            modifier = modifier,
-        )
-        return
-    }
-    val dark = LocalIsDarkTheme.current
-    val glassEnabled = LocalLiquidGlassEnabled.current
-    val glassParams = remember { LiquidGlassPresets.floatingTopBar(dark = true) }
-    // Dark Glass is enabled in both themes -> always use crisp light icons.
-    val iconTint = WinTextPrimary
-    // On the light #E8ECF2 canvas, add a noble smoky-obsidian tint inside the glass body
-    // (between Pass 1 blur/refraction and Pass 2 specular rim) so light icons stay high-contrast
-    // while formulas & graphs still refract cleanly through the dark glass.
-    val smokyOverlayColor = if (dark) Color.Transparent else Color(0xFF131924).copy(alpha = 0.62f)
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) {
-        val barModifier = Modifier
-            .fillMaxWidth()
-            .align(Alignment.TopCenter)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {},
-            )
-
-        if (glassEnabled) {
-            LiquidGlassSurface(
-                backdropState = backdropState,
-                params = glassParams,
-                drawOuterShadow = true,
-                glassTintOverlay = if (smokyOverlayColor.alpha > 0f) {
-                    { drawRect(color = smokyOverlayColor) }
-                } else {
-                    null
-                },
-                modifier = barModifier,
-            ) {
-                TopBarIconsRow(
-                    iconTint = iconTint,
-                    onOpenSettings = onOpenSettings,
-                    onImportLatex = onImportLatex,
-                    onInsertImage = onInsertImage,
-                    onExport = onExport,
-                    onOpenCanvasManager = onOpenCanvasManager,
-                )
-            }
-        } else {
-            // Liquid Glass disabled: pure fast Compose dark smoked pill (0 RuntimeShader / 0 RenderEffect).
-            Box(
-                modifier = barModifier
-                    .clip(RoundedCornerShape(percent = 50))
-                    .drawWithCache {
-                        val r = size.height * 0.5f
-                        val corner = CornerRadius(r, r)
-                        val bodyBrush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xEE1F2633),
-                                Color(0xEE141923),
-                            ),
-                        )
-                        val borderBrush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.26f),
-                                Color.White.copy(alpha = 0.08f),
-                                Color.Black.copy(alpha = 0.28f),
-                            ),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height),
-                        )
-                        val stroke = Stroke(width = 1.dp.toPx())
-                        val half = stroke.width * 0.5f
-                        onDrawBehind {
-                            drawRoundRect(brush = bodyBrush, cornerRadius = corner)
-                            drawRoundRect(
-                                brush = borderBrush,
-                                topLeft = Offset(half, half),
-                                size = size.copy(
-                                    width = (size.width - stroke.width).coerceAtLeast(1f),
-                                    height = (size.height - stroke.width).coerceAtLeast(1f),
-                                ),
-                                cornerRadius = CornerRadius((r - half).coerceAtLeast(0f)),
-                                style = stroke,
-                            )
-                        }
-                    },
-            ) {
-                TopBarIconsRow(
-                    iconTint = iconTint,
-                    onOpenSettings = onOpenSettings,
-                    onImportLatex = onImportLatex,
-                    onInsertImage = onInsertImage,
-                    onExport = onExport,
-                    onOpenCanvasManager = onOpenCanvasManager,
-                )
-            }
-        }
-    }
+    // Unified Material 3 Expressive floating capsule:
+    // - Liquid Glass OFF: flat tonal surfaceContainerHigh pill with spatial spring active capsule.
+    // - Liquid Glass ON: exact same M3 Expressive geometry, palette tint & springs wrapped in
+    //   a single theme-tinted AGSL LiquidGlassSurface with razor-thin peripheral refraction.
+    PixelFloatingTopBar(
+        backdropState = backdropState,
+        settingsOpen = settingsOpen,
+        onOpenSettings = onOpenSettings,
+        onOpenCanvasManager = onOpenCanvasManager,
+        onImportLatex = onImportLatex,
+        onInsertImage = onInsertImage,
+        onExport = onExport,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -248,6 +151,7 @@ private fun TopBarIconsRow(
 
 @Composable
 private fun PixelFloatingTopBar(
+    backdropState: LiquidGlassBackdropState,
     settingsOpen: Boolean,
     onOpenSettings: () -> Unit,
     onOpenCanvasManager: () -> Unit,
@@ -257,6 +161,8 @@ private fun PixelFloatingTopBar(
     modifier: Modifier = Modifier,
 ) {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val dark = LocalIsDarkTheme.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
     val view = androidx.compose.ui.platform.LocalView.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val animations = com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled.current
@@ -280,20 +186,18 @@ private fun PixelFloatingTopBar(
         Triple(Icons.Rounded.IosShare, stringResource(R.string.cd_export), onExport),
         Triple(Icons.Rounded.Dashboard, stringResource(R.string.cd_canvas_manager), onOpenCanvasManager),
     )
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        // Pure Material 3 Expressive floating toolbar: tonal surfaceContainerHigh pill,
-        // zero drop shadows, zero glass borders, GPU-driven spatial spring active capsule.
+    val barTint = remember(scheme.surfaceContainerHigh, scheme.primary, dark) {
+        LiquidGlassPresets.themeTint(scheme.surfaceContainerHigh, scheme.primary, dark)
+    }
+    val glassParams = remember(dark, barTint) {
+        LiquidGlassPresets.floatingTopBar(dark = dark, tintColor = barTint)
+    }
+
+    val barContent: @Composable () -> Unit = {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(scheme.surfaceContainerHigh),
+                .height(60.dp),
         ) {
             val slotDp = maxWidth / actions.size
             val slotPx = with(density) { slotDp.toPx() }
@@ -307,7 +211,10 @@ private fun PixelFloatingTopBar(
                         .width(slotDp - 12.dp)
                         .height(48.dp)
                         .clip(androidx.compose.foundation.shape.CircleShape)
-                        .background(scheme.primaryContainer),
+                        .background(
+                            if (glassEnabled) scheme.primaryContainer.copy(alpha = 0.78f)
+                            else scheme.primaryContainer,
+                        ),
                 )
             }
             Row(
@@ -328,6 +235,39 @@ private fun PixelFloatingTopBar(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        if (glassEnabled) {
+            LiquidGlassSurface(
+                backdropState = backdropState,
+                params = glassParams,
+                drawOuterShadow = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+            ) {
+                barContent()
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(scheme.surfaceContainerHigh),
+            ) {
+                barContent()
             }
         }
     }

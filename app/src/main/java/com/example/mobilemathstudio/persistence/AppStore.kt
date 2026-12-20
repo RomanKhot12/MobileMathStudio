@@ -201,9 +201,7 @@ class AppStore(context: Context) {
                     o.optInt("decimalPlaces", DecimalDisplay.DEFAULT_PLACES),
                 ),
                 liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
-                designStyle = runCatching {
-                    DesignStyle.valueOf(o.optString("designStyle", DesignStyle.LiquidGlass.name))
-                }.getOrDefault(DesignStyle.LiquidGlass),
+                designStyle = DesignStyle.GooglePixel,
                 pixelPalette = runCatching {
                     PixelPalette.valueOf(o.optString("pixelPalette", PixelPalette.System.name))
                 }.getOrDefault(PixelPalette.System),

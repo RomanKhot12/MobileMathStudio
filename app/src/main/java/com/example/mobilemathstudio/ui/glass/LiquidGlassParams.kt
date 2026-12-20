@@ -63,38 +63,40 @@ fun resolvePhysicalGlassTier(
  */
 @Immutable
 data class LiquidGlassParams(
-    // 1. Blur & rim clarity
-    val blurRadiusDp: Float = 8.4f,
-    val rimCrispness: Float = 0.24f,
+    // 1. Blur & rim clarity — tuned for crystal-clear background legibility (`~3.6 dp` blur, crisp rim)
+    val blurRadiusDp: Float = 3.6f,
+    val rimCrispness: Float = 0.88f,
 
-    // 2. Peripheral Snell refraction & chromatic dispersion
-    val refractionStrength: Float = 0.12f,
-    val bevelWidthDp: Float = 8f,
-    val ior: Float = 1.85f,
-    val dispersion: Float = 0.0885f,
+    // 2. Peripheral Snell refraction & subtle RGB chromatic dispersion strictly near the outer edge
+    val refractionStrength: Float = 0.48f,
+    val bevelWidthDp: Float = 6.0f,
+    val ior: Float = 1.58f,
+    val dispersion: Float = 0.036f,
 
-    // 3. Symmetrical mirror reflection across rim axis
-    val mirrorStrength: Float = 0.85f,
-    val mirrorAxisDp: Float = 15.9f,
+    // 3. Symmetrical mirror reflection across narrow outer rim axis
+    val mirrorStrength: Float = 0.80f,
+    val mirrorAxisDp: Float = 4.8f,
     val showMirrorAxisOverlay: Boolean = false,
 
-    // 4. Directional cut lighting, opposite-side shadow, and Fresnel hairline
-    val lightAngleDeg: Float = 138f,
-    val highlightIntensity: Float = 0.83f,
-    val highlightWidthDp: Float = 2.70f,
-    val shadowIntensity: Float = 0.57f,
-    val fresnelIntensity: Float = 0.67f,
+    // 4. Directional cut lighting, opposite-side shadow, and razor-thin Fresnel hairline
+    val lightAngleDeg: Float = 135f,
+    val highlightIntensity: Float = 0.84f,
+    val highlightWidthDp: Float = 1.20f,
+    val shadowIntensity: Float = 0.36f,
+    val fresnelIntensity: Float = 0.58f,
 
-    // 5. Glass material tone & geometry
-    val tintAlpha: Float = 0.02f,
-    val saturationBoost: Float = 1.14f,
+    // 5. Glass material tone & geometry (inherits active Material You theme tint when set)
+    val tintAlpha: Float = 0.24f,
+    val saturationBoost: Float = 1.12f,
     val darkGlass: Boolean = false,
     val cornerRadiusDp: Float = 28f,
     val shapeKind: GlassShapeKind = GlassShapeKind.PILL,
+    /** Optional Material 3 surface/palette tint so Mint, Blue, Warm Sand & Dynamic Color stay vibrant under glass. */
+    val customTintColor: Color? = null,
 ) {
     /**
      * Normalized 2D screen-space unit vector pointing TOWARD the light source.
-     * 0° = right (+x), 90° = top (-y), 138° = upper-left (-0.743, -0.669).
+     * 0° = right (+x), 90° = top (-y), 135° = upper-left (-0.707, -0.707).
      */
     fun lightDirectionXY(): Pair<Float, Float> {
         val rad = Math.toRadians(lightAngleDeg.toDouble())
@@ -103,13 +105,19 @@ data class LiquidGlassParams(
         return lx to ly
     }
 
-    fun tintRgb(): Triple<Float, Float, Float> = if (darkGlass) {
-        Triple(0.08f, 0.10f, 0.15f)
-    } else {
-        Triple(0.95f, 0.965f, 0.985f)
+    fun tintRgb(): Triple<Float, Float, Float> {
+        val custom = customTintColor
+        if (custom != null) {
+            return Triple(custom.red, custom.green, custom.blue)
+        }
+        return if (darkGlass) {
+            Triple(0.08f, 0.10f, 0.15f)
+        } else {
+            Triple(0.95f, 0.965f, 0.985f)
+        }
     }
 
-    fun tintComposeColor(): Color = if (darkGlass) {
+    fun tintComposeColor(): Color = customTintColor ?: if (darkGlass) {
         Color(0xFF141822)
     } else {
         Color(0xFFF3F6FA)
@@ -119,7 +127,7 @@ data class LiquidGlassParams(
         blurRadiusDp = blurRadiusDp.coerceIn(0f, 36f),
         rimCrispness = rimCrispness.coerceIn(0f, 1f),
         refractionStrength = refractionStrength.coerceIn(0f, 1f),
-        bevelWidthDp = bevelWidthDp.coerceIn(4f, 44f),
+        bevelWidthDp = bevelWidthDp.coerceIn(3f, 44f),
         ior = ior.coerceIn(1.01f, 2.20f),
         dispersion = dispersion.coerceIn(0f, LiquidGlassPresets.DISPERSION_MAX),
         mirrorStrength = mirrorStrength.coerceIn(0f, 1f),
@@ -129,62 +137,152 @@ data class LiquidGlassParams(
         highlightWidthDp = highlightWidthDp.coerceIn(0.6f, 6.0f),
         shadowIntensity = shadowIntensity.coerceIn(0f, 1f),
         fresnelIntensity = fresnelIntensity.coerceIn(0f, 1f),
-        tintAlpha = tintAlpha.coerceIn(0f, 0.65f),
+        tintAlpha = tintAlpha.coerceIn(0f, 0.72f),
         saturationBoost = saturationBoost.coerceIn(0.6f, 1.6f),
         cornerRadiusDp = cornerRadiusDp.coerceIn(4f, 64f),
     )
 }
 
 /**
- * Exact calibrated presets for MobileMathStudio UI elements.
+ * Crystal-rim Liquid Glass presets calibrated against `C:\CursorProj\liquid_glass` for v0.1.12:
+ * - Low blur (`3.4–3.8 dp`) so formulas, grid lines, and graphs remain gently visible behind glass.
+ * - Tight peripheral bevel (`5.5–6.5 dp`) and shallow reflection axis (`4.4–5.0 dp`) so refraction
+ *   and RGB prism shimmer hug the outer contour without distorting interior text or icons.
+ * - Theme-aware tinting from the active Material 3 Expressive palette (Dynamic Color, Tonal Blue,
+ *   Expressive, Sage Mint, Warm Sand) with high text/icon contrast in both light and dark themes.
  */
 object LiquidGlassPresets {
     /** Upper bound of the reference dispersion slider (`0%..100%` maps to `0f..0.15f`). */
     const val DISPERSION_MAX: Float = 0.15f
 
-    /** Shared Gaussian blur radius (dp) used by both top bar and keyboard keys. */
-    const val SHARED_BLUR_RADIUS_DP: Float = 8.4f
+    /** Crystal-clear shared Gaussian blur radius (dp) — reduced from 8.4dp to 3.6dp. */
+    const val SHARED_BLUR_RADIUS_DP: Float = 3.6f
 
-    /** 59% on the reference dispersion scale (`0.59 * 0.15 = 0.0885`) for crisp chromatic rim shimmer. */
-    const val CALIBRATED_DISPERSION: Float = 0.59f * DISPERSION_MAX
+    /** Refined 24% RGB dispersion along the outer glass edge (`0.24 * 0.15 = 0.036`). */
+    const val CALIBRATED_DISPERSION: Float = 0.24f * DISPERSION_MAX
 
-    /**
-     * Floating top bar (`FloatingTopBar`) — all 17 exact parameters:
-     * Blur 8.4dp, Edge Clarity 24%, Refraction 12%, Bevel 8dp, IOR 1.85,
-     * Dispersion 59% (0.0885), Mirror 85%, Axis Depth 15.9dp, Debug Axis OFF,
-     * Light 138°, Edge Highlight 83%, Rim Thickness 2.70dp, Backside Shadow 57%,
-     * Fresnel 67%, Glass Tint 2%, Saturation 114%, Dark Glass = true in BOTH dark and light themes.
-     */
-    fun floatingTopBar(@Suppress("UNUSED_PARAMETER") dark: Boolean = true): LiquidGlassParams = LiquidGlassParams(
+    /** Blends the active Material 3 surface container with a gentle hint of its primary hue. */
+    fun themeTint(surfaceContainer: Color, primary: Color, dark: Boolean): Color {
+        val primaryWeight = if (dark) 0.10f else 0.07f
+        val inv = 1f - primaryWeight
+        return Color(
+            red = (surfaceContainer.red * inv + primary.red * primaryWeight).coerceIn(0f, 1f),
+            green = (surfaceContainer.green * inv + primary.green * primaryWeight).coerceIn(0f, 1f),
+            blue = (surfaceContainer.blue * inv + primary.blue * primaryWeight).coerceIn(0f, 1f),
+            alpha = 1f,
+        )
+    }
+
+    /** Floating top bar (`FloatingTopBar`) — M3 Expressive capsule in crystal theme-tinted glass. */
+    fun floatingTopBar(
+        dark: Boolean = true,
+        tintColor: Color? = null,
+    ): LiquidGlassParams = LiquidGlassParams(
         blurRadiusDp = SHARED_BLUR_RADIUS_DP,
-        rimCrispness = 0.24f,
-        refractionStrength = 0.12f,
-        bevelWidthDp = 8f,
-        ior = 1.85f,
+        rimCrispness = 0.88f,
+        refractionStrength = 0.48f,
+        bevelWidthDp = 6.0f,
+        ior = 1.58f,
         dispersion = CALIBRATED_DISPERSION,
-        mirrorStrength = 0.85f,
-        mirrorAxisDp = 15.9f,
+        mirrorStrength = 0.80f,
+        mirrorAxisDp = 4.8f,
         showMirrorAxisOverlay = false,
-        lightAngleDeg = 138f,
-        highlightIntensity = 0.83f,
-        highlightWidthDp = 2.70f,
-        shadowIntensity = 0.57f,
-        fresnelIntensity = 0.67f,
-        tintAlpha = 0.02f,
-        saturationBoost = 1.14f,
-        darkGlass = true,
-        cornerRadiusDp = 28f,
+        lightAngleDeg = 135f,
+        highlightIntensity = if (dark) 0.82f else 0.90f,
+        highlightWidthDp = 1.20f,
+        shadowIntensity = if (dark) 0.36f else 0.28f,
+        fresnelIntensity = if (dark) 0.56f else 0.62f,
+        tintAlpha = if (dark) 0.26f else 0.44f,
+        saturationBoost = 1.12f,
+        darkGlass = dark,
+        cornerRadiusDp = 30f,
         shapeKind = GlassShapeKind.PILL,
+        customTintColor = tintColor,
     )
 
-    /**
-     * Math keyboard key (`MathKeyboard`) optical spec:
-     * Rim / Facet Thickness = `0.94 dp`, Edge Highlight = `51%`, Reflection Axis Depth = `15.9 dp`,
-     * Dispersion = `59%`, Dark Glass matched to theme.
-     * Rendered via a single batched 2-pass keyboard AGSL engine (1 downsampled 0.5× blur pass +
-     * 1 sharp lighting/refraction pass for ALL floating keys combined) to preserve 60 FPS on Mali-G57.
-     */
-    fun keyboardKey(dark: Boolean): LiquidGlassParams = floatingTopBar(dark).copy(
+    /** Settings Navigation Drawer — large rounded crystal-glass sheet with sharp edge refraction. */
+    fun drawerPanel(
+        dark: Boolean,
+        tintColor: Color? = null,
+    ): LiquidGlassParams = LiquidGlassParams(
+        blurRadiusDp = 3.8f,
+        rimCrispness = 0.90f,
+        refractionStrength = 0.46f,
+        bevelWidthDp = 6.5f,
+        ior = 1.56f,
+        dispersion = 0.032f,
+        mirrorStrength = 0.76f,
+        mirrorAxisDp = 5.0f,
+        showMirrorAxisOverlay = false,
+        lightAngleDeg = 135f,
+        highlightIntensity = if (dark) 0.78f else 0.88f,
+        highlightWidthDp = 1.15f,
+        shadowIntensity = if (dark) 0.34f else 0.24f,
+        fresnelIntensity = if (dark) 0.54f else 0.58f,
+        tintAlpha = if (dark) 0.32f else 0.52f,
+        saturationBoost = 1.10f,
+        darkGlass = dark,
+        cornerRadiusDp = 28f,
+        shapeKind = GlassShapeKind.ROUNDED_CARD,
+        customTintColor = tintColor,
+    )
+
+    /** Unified single-surface keyboard dock panel (1 shader pass total for locked 60 FPS). */
+    fun keyboardDock(
+        dark: Boolean,
+        tintColor: Color? = null,
+    ): LiquidGlassParams = LiquidGlassParams(
+        blurRadiusDp = 3.8f,
+        rimCrispness = 0.88f,
+        refractionStrength = 0.42f,
+        bevelWidthDp = 6.2f,
+        ior = 1.56f,
+        dispersion = 0.030f,
+        mirrorStrength = 0.70f,
+        mirrorAxisDp = 4.8f,
+        showMirrorAxisOverlay = false,
+        lightAngleDeg = 135f,
+        highlightIntensity = if (dark) 0.72f else 0.84f,
+        highlightWidthDp = 1.15f,
+        shadowIntensity = 0.30f,
+        fresnelIntensity = 0.50f,
+        tintAlpha = if (dark) 0.34f else 0.50f,
+        saturationBoost = 1.10f,
+        darkGlass = dark,
+        cornerRadiusDp = 28f,
+        shapeKind = GlassShapeKind.ROUNDED_CARD,
+        customTintColor = tintColor,
+    )
+
+    /** Compact floating pills: MathCAD `Note / Vars` ribbon, context menus, selection bars. */
+    fun floatingPill(
+        dark: Boolean,
+        tintColor: Color? = null,
+    ): LiquidGlassParams = LiquidGlassParams(
+        blurRadiusDp = 3.4f,
+        rimCrispness = 0.88f,
+        refractionStrength = 0.46f,
+        bevelWidthDp = 5.5f,
+        ior = 1.58f,
+        dispersion = CALIBRATED_DISPERSION,
+        mirrorStrength = 0.78f,
+        mirrorAxisDp = 4.4f,
+        showMirrorAxisOverlay = false,
+        lightAngleDeg = 135f,
+        highlightIntensity = if (dark) 0.80f else 0.88f,
+        highlightWidthDp = 1.10f,
+        shadowIntensity = if (dark) 0.34f else 0.24f,
+        fresnelIntensity = 0.56f,
+        tintAlpha = if (dark) 0.28f else 0.48f,
+        saturationBoost = 1.12f,
+        darkGlass = dark,
+        cornerRadiusDp = 24f,
+        shapeKind = GlassShapeKind.PILL,
+        customTintColor = tintColor,
+    )
+
+    /** Retained key optical preset aligned with the new crystal-rim defaults. */
+    fun keyboardKey(dark: Boolean, tintColor: Color? = null): LiquidGlassParams = floatingTopBar(dark, tintColor).copy(
         highlightWidthDp = 0.94f,
         highlightIntensity = 0.51f,
         darkGlass = dark,

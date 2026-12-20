@@ -27,30 +27,50 @@ import kotlin.math.hypot
 class LiquidGlassCalibrationTest {
 
     @Test
-    fun floatingTopBarPresetMatchesAll17ExactParametersAndForcesDarkGlassInLightTheme() {
+    fun floatingTopBarPresetUsesCrystalRimOpticsAndPreservesThemeTint() {
+        val mintTint = Color(0xFF1A2A24)
         for (dark in listOf(false, true)) {
-            val p = LiquidGlassPresets.floatingTopBar(dark)
-            assertEquals(8.4f, p.blurRadiusDp, 1e-5f)
-            assertEquals(0.24f, p.rimCrispness, 1e-5f)
-            assertEquals(0.12f, p.refractionStrength, 1e-5f)
-            assertEquals(8f, p.bevelWidthDp, 1e-5f)
-            assertEquals(1.85f, p.ior, 1e-5f)
-            // 59% of the reference 0..0.15 dispersion range = 0.0885 (within 58%..60%)
-            val dispersionPct = (p.dispersion / LiquidGlassPresets.DISPERSION_MAX) * 100f
-            assertTrue("Dispersion should be in 58%..60%, was $dispersionPct%", dispersionPct in 58f..60f)
-            assertEquals(0.0885f, p.dispersion, 1e-5f)
-            assertEquals(0.85f, p.mirrorStrength, 1e-5f)
-            assertEquals(15.9f, p.mirrorAxisDp, 1e-5f)
+            val p = LiquidGlassPresets.floatingTopBar(dark, tintColor = mintTint)
+            // Reduced crystal-clear blur (3.0..4.5 dp) so canvas contours stay gently legible
+            assertEquals(3.6f, p.blurRadiusDp, 1e-5f)
+            assertTrue("Blur must be in 3.0..4.5dp, was ${p.blurRadiusDp}", p.blurRadiusDp in 3.0f..4.5f)
+            assertEquals(0.88f, p.rimCrispness, 1e-5f)
+            // Tight peripheral bevel & shallow reflection axis hug the outer contour
+            assertEquals(6.0f, p.bevelWidthDp, 1e-5f)
+            assertEquals(4.8f, p.mirrorAxisDp, 1e-5f)
+            assertTrue("Mirror axis must stay near edge (< 7dp)", p.mirrorAxisDp < 7f)
+            assertEquals(1.58f, p.ior, 1e-5f)
+            assertEquals(0.036f, p.dispersion, 1e-5f)
             assertFalse("Debug red mirror axis must be disabled", p.showMirrorAxisOverlay)
-            assertEquals(138f, p.lightAngleDeg, 1e-5f)
-            assertEquals(0.83f, p.highlightIntensity, 1e-5f)
-            assertEquals(2.70f, p.highlightWidthDp, 1e-5f)
-            assertEquals(0.57f, p.shadowIntensity, 1e-5f)
-            assertEquals(0.67f, p.fresnelIntensity, 1e-5f)
-            assertEquals(0.02f, p.tintAlpha, 1e-5f)
-            assertEquals(1.14f, p.saturationBoost, 1e-5f)
-            assertTrue("FloatingTopBar must enable Dark Glass in both dark and light themes", p.darkGlass)
+            assertEquals(135f, p.lightAngleDeg, 1e-5f)
+            assertEquals(1.20f, p.highlightWidthDp, 1e-5f)
+            assertEquals(dark, p.darkGlass)
+            assertEquals(mintTint, p.tintComposeColor())
+            val (r, g, b) = p.tintRgb()
+            assertEquals(mintTint.red, r, 1e-4f)
+            assertEquals(mintTint.green, g, 1e-4f)
+            assertEquals(mintTint.blue, b, 1e-4f)
             assertEquals(GlassShapeKind.PILL, p.shapeKind)
+            assertEquals(p, p.sanitized())
+        }
+    }
+
+    @Test
+    fun drawerDockAndPillPresetsKeepTightEdgeRefractionAndLowBlur() {
+        val tint = LiquidGlassPresets.themeTint(Color(0xFFE6F0EA), Color(0xFF1F6E58), dark = false)
+        for (p in listOf(
+            LiquidGlassPresets.drawerPanel(dark = false, tintColor = tint),
+            LiquidGlassPresets.drawerPanel(dark = true, tintColor = tint),
+            LiquidGlassPresets.keyboardDock(dark = false, tintColor = tint),
+            LiquidGlassPresets.keyboardDock(dark = true, tintColor = tint),
+            LiquidGlassPresets.floatingPill(dark = false, tintColor = tint),
+            LiquidGlassPresets.floatingPill(dark = true, tintColor = tint),
+        )) {
+            assertTrue("Blur must stay crystal-clear (<= 4.5dp): ${p.blurRadiusDp}", p.blurRadiusDp in 3.0f..4.5f)
+            assertTrue("Mirror axis must hug edge (<= 6dp): ${p.mirrorAxisDp}", p.mirrorAxisDp <= 6.0f)
+            assertTrue("Bevel width must stay narrow (<= 7dp): ${p.bevelWidthDp}", p.bevelWidthDp <= 7.0f)
+            assertFalse(p.showMirrorAxisOverlay)
+            assertEquals(tint, p.tintComposeColor())
             assertEquals(p, p.sanitized())
         }
     }

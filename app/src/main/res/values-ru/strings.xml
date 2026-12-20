@@ -41,7 +41,7 @@
     <string name="settings_design_style">Стиль интерфейса</string>
     <string name="design_liquid_glass">Liquid Glass</string>
     <string name="design_pixel">Google Pixel</string>
-    <string name="settings_pixel_palette">Палитра Pixel</string>
+    <string name="settings_pixel_palette">Цветовая палитра</string>
     <string name="palette_system">Системная</string>
     <string name="palette_tonal_blue">Фирменная синяя</string>
     <string name="palette_expressive">Контрастная</string>
@@ -73,7 +73,7 @@
     <string name="settings_performance_status">FPS %1$s · %2$s %3$s</string>
     <string name="settings_auto_downgraded">(авто)</string>
     <string name="settings_liquid_glass">Эффект жидкого стекла</string>
-    <string name="settings_liquid_glass_hint">Отключите, чтобы убрать GPU-шейдеры и размытие для максимального FPS</string>
+    <string name="settings_liquid_glass_hint">Добавляет жидкое стекло на панели, сохраняя цвета палитры и анимации</string>
     <string name="toggle_on">Вкл</string>
     <string name="toggle_off">Выкл</string>
 

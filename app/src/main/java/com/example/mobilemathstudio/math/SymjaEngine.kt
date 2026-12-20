@@ -1104,7 +1104,14 @@ object SymjaEngine {
         val decimalLines = mutableListOf<String>()
         val seen = linkedSetOf<String>()
         for (root in roots) {
-            val shown = DomainContract.cleanImaginaryZeros(decodeSubscripts(algebraicForm(root)))
+            var shown = DomainContract.cleanImaginaryZeros(decodeSubscripts(algebraicForm(root)))
+            val hasInverseTrig = shown.contains("arcsin(") || shown.contains("arccos(")
+            val hasParamK = isParametric(root) || Regex("""(?<![A-Za-hj-z])k(?![A-Za-z])""").containsMatchIn(shown)
+            if (hasInverseTrig && !hasParamK) {
+                shown = "$shown + 2πk, k ∈ ℤ"
+            } else if (hasParamK && "k ∈ ℤ" !in shown) {
+                shown = "$shown, k ∈ ℤ"
+            }
             val line = "$displayVar = $shown"
             if (!seen.add(line)) continue
             exactLines += line
@@ -1249,6 +1256,8 @@ object SymjaEngine {
             mag == "π" -> "iπ"
             // Single radical without fraction/product: `√3` → `i√3` (no redundant `(√(3))i`).
             Regex("""^\d*√\d+$""").matches(mag) -> "i$mag"
+            // Simple numeric fraction: `2/5` → `2/5 i` (vertical fraction without redundant parens).
+            Regex("""^\d+/\d+$""").matches(mag) -> "$mag i"
             mag.any { it == '/' || it == '√' || it == '*' } -> "($mag)i"
             else -> "${mag}i"
         }
@@ -1258,15 +1267,18 @@ object SymjaEngine {
     private fun cleanupImaginary(raw: String): String {
         var s = raw
             .replace("Complex[", "")
+            .replace("ArcSin(", "arcsin(")
+            .replace("ArcCos(", "arccos(")
+            .replace("ArcTan(", "arctan(")
             .replace(Regex("""\(\s*-?1\s*\)\s*\*\s*I\b"""), "I")
             .replace(Regex("""(?<![A-Za-z0-9])1\s*\*\s*I\b"""), "I")
             .replace(Regex("""(?<![A-Za-z0-9])-1\s*\*\s*I\b"""), "-I")
             .replace(Regex("""\bI\s*\*\s*1\b"""), "I")
         s = s.replace(Regex("""\bI\b"""), "i")
-        // Remove raw `*` around `i`, `π`, and symbolic factors (`i*π + 2i*π*k` → `iπ + 2iπk`).
+        // Remove ALL raw `*` around `i`, `π`, `k`, and symbolic factors (lookaround catches chained `2i*π*k`).
         s = s
-            .replace(Regex("""(\d)\s*\*\s*([A-Za-zπ√(])"""), "$1$2")
-            .replace(Regex("""([A-Za-zπ)])\s*\*\s*([A-Za-zπ√(])"""), "$1$2")
+            .replace(Regex("""(?<=[A-Za-z0-9π)])\s*\*\s*(?=[A-Za-zπ√(])"""), "")
+            .replace(Regex("""(\d*)iπk\b""")) { "${it.groupValues[1]}πik" }
         return s
     }
 

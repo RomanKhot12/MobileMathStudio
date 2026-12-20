@@ -1072,31 +1072,43 @@ private fun PixelCellSurface(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalIsDarkTheme.current
+    val glassEnabled = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassEnabled.current
     val animations = LocalAnimationsEnabled.current
-    val inset = PixelColors.insetFill(scheme.primary, LocalIsDarkTheme.current)
+    val inset = PixelColors.insetFill(scheme.primary, dark)
     val corner by animateDpAsState(
         targetValue = if (emphasized || wireArmed) 20.dp else 28.dp,
         animationSpec = PixelMotion.spatial(animations),
         label = "pixel-cell-corner",
     )
+    val baseFill = when {
+        wireArmed && wireColor != null -> lerp(inset, wireColor, 0.24f)
+        emphasized -> lerp(inset, scheme.secondaryContainer, 0.34f)
+        else -> inset
+    }
     val fill by animateColorAsState(
-        targetValue = when {
-            wireArmed && wireColor != null -> lerp(inset, wireColor, 0.24f)
-            emphasized -> lerp(inset, scheme.secondaryContainer, 0.34f)
-            else -> inset
-        },
+        targetValue = if (glassEnabled) baseFill.copy(alpha = if (dark) 0.82f else 0.86f) else baseFill,
         animationSpec = PixelMotion.effects(animations),
         label = "pixel-cell-fill",
     )
-    val strokeColor = wireColor?.copy(alpha = if (wireArmed) 0.95f else 0.72f)
-    // Pure M3 Expressive tonal depth: no drop shadows, no glass strokes (group accent outline only when wired).
+    val shape = RoundedCornerShape(corner)
+    val strokeColor = when {
+        wireColor != null -> wireColor.copy(alpha = if (wireArmed) 0.95f else 0.72f)
+        glassEnabled -> if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.65f)
+        else -> null
+    }
+    val strokeWidth = when {
+        wireColor != null -> if (wireArmed) 2.5.dp else 1.8.dp
+        else -> 0.8.dp
+    }
+    // Lightweight translucent glass card backing when Liquid Glass is ON (zero per-card blur for 60 FPS).
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(corner))
+            .clip(shape)
             .background(fill)
             .then(
                 if (strokeColor != null) {
-                    Modifier.border(if (wireArmed) 2.5.dp else 1.8.dp, strokeColor, RoundedCornerShape(corner))
+                    Modifier.border(strokeWidth, strokeColor, shape)
                 } else {
                     Modifier
                 },

@@ -41,7 +41,7 @@
     <string name="settings_design_style">Interface style</string>
     <string name="design_liquid_glass">Liquid Glass</string>
     <string name="design_pixel">Google Pixel</string>
-    <string name="settings_pixel_palette">Pixel palette</string>
+    <string name="settings_pixel_palette">Color palette</string>
     <string name="palette_system">System</string>
     <string name="palette_tonal_blue">Tonal blue</string>
     <string name="palette_expressive">Expressive</string>
@@ -74,7 +74,7 @@
     <string name="settings_performance_status">FPS %1$s · %2$s %3$s</string>
     <string name="settings_auto_downgraded">(auto)</string>
     <string name="settings_liquid_glass">Liquid Glass effect</string>
-    <string name="settings_liquid_glass_hint">Turn off to disable GPU shaders and blur for maximum FPS</string>
+    <string name="settings_liquid_glass_hint">Adds crystal-rim refraction glass to panels while keeping your palette and animations</string>
     <string name="toggle_on">On</string>
     <string name="toggle_off">Off</string>
 

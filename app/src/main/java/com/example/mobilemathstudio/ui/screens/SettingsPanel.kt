@@ -66,6 +66,7 @@ import com.example.mobilemathstudio.settings.ThemeMode
 import com.example.mobilemathstudio.settings.formatAnswer
 import com.example.mobilemathstudio.ui.theme.LocalAnimationsEnabled
 import com.example.mobilemathstudio.ui.theme.LocalIsDarkTheme
+import com.example.mobilemathstudio.ui.theme.LocalLiquidGlassEnabled
 import com.example.mobilemathstudio.ui.theme.PixelColors
 import com.example.mobilemathstudio.ui.theme.PixelConnectedButtonGroup
 import com.example.mobilemathstudio.ui.theme.PixelExpressiveSwitch
@@ -99,250 +100,259 @@ fun SettingsPanel(
     settings: AppSettings,
     performance: PerformanceSnapshot,
     onSettingsChange: (AppSettings) -> Unit,
+    backdropState: com.example.mobilemathstudio.ui.glass.LiquidGlassBackdropState? = null,
     rootModifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
-    val pixel = settings.designStyle == DesignStyle.GooglePixel
+    val pixel = true
+    val glassEnabled = settings.liquidGlassEnabled
     val scheme = MaterialTheme.colorScheme
-    val surface = if (pixel) scheme.surfaceContainerLow else if (dark) WinSurface.copy(alpha = 0.97f) else WinLightSurface.copy(alpha = 0.98f)
-    val primary = if (pixel) scheme.onSurface else if (dark) WinTextPrimary else WinLightTextPrimary
-    val secondary = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextSecondary else WinLightTextSecondary
-    val muted = if (pixel) scheme.onSurfaceVariant else if (dark) WinTextMuted else WinLightTextMuted
-    val divider = if (pixel) scheme.outlineVariant else if (dark) Color.White.copy(alpha = 0.08f) else WinLightTextPrimary.copy(alpha = 0.08f)
-
-    Column(
-        modifier = rootModifier
-            .fillMaxHeight()
-            .width(320.dp)
-            .background(surface)
-            .clip(RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp))
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            stringResource(R.string.settings_title),
-            style = if (pixel) MaterialTheme.typography.headlineSmallEmphasized else MaterialTheme.typography.titleLarge,
-            color = primary,
-        )
-        Text(
-            stringResource(R.string.settings_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = muted,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-
-        SectionLabel(stringResource(R.string.settings_appearance), if (pixel) scheme.primary else secondary, pixel)
-        Text(stringResource(R.string.settings_design_style), style = MaterialTheme.typography.labelLarge, color = secondary)
-        ChipRow(
-            options = DesignStyle.entries.map { it to designStyleLabel(it) },
-            selected = settings.designStyle,
-            onSelect = { onSettingsChange(settings.copy(designStyle = it)) },
+    val surface = scheme.surfaceContainerLow
+    val primary = scheme.onSurface
+    val secondary = scheme.onSurfaceVariant
+    val muted = scheme.onSurfaceVariant
+    val divider = if (glassEnabled) {
+        if (dark) Color.White.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.55f)
+    } else {
+        scheme.outlineVariant
+    }
+    val animations = LocalAnimationsEnabled.current
+    val drawerTint = remember(scheme.surfaceContainerLow, scheme.primary, dark) {
+        com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.themeTint(
+            surfaceContainer = scheme.surfaceContainerLow,
+            primary = scheme.primary,
             dark = dark,
-            pixel = pixel,
         )
-        val animations = LocalAnimationsEnabled.current
-        AnimatedVisibility(
-            visible = pixel,
-            enter = expandVertically(animationSpec = PixelMotion.spatial(animations)) +
-                fadeIn(animationSpec = PixelMotion.effects(animations)),
-            exit = shrinkVertically(animationSpec = PixelMotion.fastSpatial(animations)) +
-                fadeOut(animationSpec = PixelMotion.effects(animations)),
+    }
+    val drawerGlassParams = remember(dark, drawerTint) {
+        com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.drawerPanel(
+            dark = dark,
+            tintColor = drawerTint,
+        )
+    }
+
+    val panelBody: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(320.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.settings_pixel_palette), style = MaterialTheme.typography.labelLarge, color = secondary)
-                PaletteChips(
-                    selected = settings.pixelPalette,
-                    onSelect = { onSettingsChange(settings.copy(pixelPalette = it)) },
-                )
-                Text(
-                    text = stringResource(R.string.settings_pixel_glass_off),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = muted,
-                )
-            }
-        }
-        Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.labelLarge, color = secondary)
-        ChipRow(
-            options = ThemeMode.entries.map { it to themeLabel(it) },
-            selected = settings.themeMode,
-            onSelect = { onSettingsChange(settings.copy(themeMode = it)) },
-            dark = dark,
-            pixel = pixel,
-        )
+            Text(
+                stringResource(R.string.settings_title),
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                color = primary,
+            )
+            Text(
+                stringResource(R.string.settings_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
 
-        if (!pixel) {
-        Text(stringResource(R.string.settings_accent), style = MaterialTheme.typography.labelLarge, color = secondary)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AccentPresets.forEach { color ->
-                val selected = settings.accentColor == color
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(color)
-                        .then(
-                            if (selected) Modifier.border(2.dp, if (dark) Color.White else WinLightTextPrimary, CircleShape)
-                            else Modifier,
-                        )
-                        .clickable { onSettingsChange(settings.copy(accentColor = color)) },
-                )
-            }
-        }
-        }
-
-        HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
-
-        SectionLabel(stringResource(R.string.settings_language), if (pixel) scheme.primary else secondary, pixel)
-        ChipRow(
-            options = AppLanguage.entries.map { it to languageLabel(it) },
-            selected = settings.language,
-            onSelect = { onSettingsChange(settings.copy(language = it)) },
-            dark = dark,
-            pixel = pixel,
-        )
-
-        KeyboardPageKeysRow(
-            enabled = settings.showKeyboardPageKeys,
-            dark = dark,
-            pixel = pixel,
-            primary = primary,
-            muted = muted,
-            onToggle = { onSettingsChange(settings.copy(showKeyboardPageKeys = it)) },
-        )
-
-        SectionLabel(stringResource(R.string.settings_answer_layout), if (pixel) scheme.primary else secondary, pixel)
-        ChipRow(
-            options = AnswerLayout.entries.map { it to answerLayoutLabel(it) },
-            selected = settings.answerLayout,
-            onSelect = { onSettingsChange(settings.copy(answerLayout = it)) },
-            dark = dark,
-            pixel = pixel,
-        )
-        Text(
-            text = formatAnswer("x = 2\ny = 3", settings.answerLayout),
-            style = MaterialTheme.typography.bodyMedium,
-            color = muted,
-        )
-
-        SectionLabel(stringResource(R.string.settings_decimal_precision), if (pixel) scheme.primary else secondary, pixel)
-        DecimalPrecisionRow(
-            places = DecimalDisplay.clamp(settings.decimalPlaces),
-            dark = dark,
-            pixel = pixel,
-            primary = primary,
-            secondary = secondary,
-            onSelect = { onSettingsChange(settings.copy(decimalPlaces = it)) },
-        )
-
-        SettingsSwitchRow(
-            title = stringResource(R.string.settings_imaginary_numbers),
-            hint = stringResource(R.string.settings_imaginary_numbers_hint),
-            checked = settings.numberDomain == com.example.mobilemathstudio.settings.NumberDomain.Complex,
-            dark = dark,
-            pixel = pixel,
-            primary = primary,
-            muted = muted,
-            onToggle = { enabled ->
-                onSettingsChange(
-                    settings.copy(
-                        numberDomain = if (enabled) {
-                            com.example.mobilemathstudio.settings.NumberDomain.Complex
-                        } else {
-                            com.example.mobilemathstudio.settings.NumberDomain.Real
-                        },
-                    ),
-                )
-            },
-        )
-
-        HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
-
-        SectionLabel(stringResource(R.string.settings_experimental), if (pixel) scheme.primary else secondary, pixel)
-        ExperimentalMathCadRow(
-            enabled = settings.experimentalMathCad,
-            dark = dark,
-            pixel = pixel,
-            primary = primary,
-            muted = muted,
-            onToggle = { onSettingsChange(settings.copy(experimentalMathCad = it)) },
-        )
-        AnimatedVisibility(
-            visible = settings.experimentalMathCad,
-            enter = expandVertically(animationSpec = PixelMotion.spatial(animations)) +
-                fadeIn(animationSpec = PixelMotion.effects(animations)),
-            exit = shrinkVertically(animationSpec = PixelMotion.fastSpatial(animations)) +
-                fadeOut(animationSpec = PixelMotion.effects(animations)),
-        ) {
+            SectionLabel(stringResource(R.string.settings_appearance), scheme.primary, pixel)
             SettingsSwitchRow(
-                title = stringResource(R.string.settings_mathcad_snap_grid),
-                hint = stringResource(R.string.settings_mathcad_snap_grid_hint),
-                checked = settings.mathCadSnapGrid,
+                title = stringResource(R.string.settings_liquid_glass),
+                hint = stringResource(R.string.settings_liquid_glass_hint),
+                checked = settings.liquidGlassEnabled,
                 dark = dark,
                 pixel = pixel,
                 primary = primary,
                 muted = muted,
-                onToggle = { onSettingsChange(settings.copy(mathCadSnapGrid = it)) },
+                onToggle = { onSettingsChange(settings.copy(liquidGlassEnabled = it)) },
+            )
+            Text(stringResource(R.string.settings_pixel_palette), style = MaterialTheme.typography.labelLarge, color = secondary)
+            PaletteChips(
+                selected = settings.pixelPalette,
+                onSelect = { onSettingsChange(settings.copy(pixelPalette = it)) },
+            )
+            Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.labelLarge, color = secondary)
+            ChipRow(
+                options = ThemeMode.entries.map { it to themeLabel(it) },
+                selected = settings.themeMode,
+                onSelect = { onSettingsChange(settings.copy(themeMode = it)) },
+                dark = dark,
+                pixel = pixel,
+            )
+
+            HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
+
+            SectionLabel(stringResource(R.string.settings_language), scheme.primary, pixel)
+            ChipRow(
+                options = AppLanguage.entries.map { it to languageLabel(it) },
+                selected = settings.language,
+                onSelect = { onSettingsChange(settings.copy(language = it)) },
+                dark = dark,
+                pixel = pixel,
+            )
+
+            KeyboardPageKeysRow(
+                enabled = settings.showKeyboardPageKeys,
+                dark = dark,
+                pixel = pixel,
+                primary = primary,
+                muted = muted,
+                onToggle = { onSettingsChange(settings.copy(showKeyboardPageKeys = it)) },
+            )
+
+            SectionLabel(stringResource(R.string.settings_answer_layout), scheme.primary, pixel)
+            ChipRow(
+                options = AnswerLayout.entries.map { it to answerLayoutLabel(it) },
+                selected = settings.answerLayout,
+                onSelect = { onSettingsChange(settings.copy(answerLayout = it)) },
+                dark = dark,
+                pixel = pixel,
+            )
+            Text(
+                text = formatAnswer("x = 2\ny = 3", settings.answerLayout),
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
+            )
+
+            SectionLabel(stringResource(R.string.settings_decimal_precision), scheme.primary, pixel)
+            DecimalPrecisionRow(
+                places = DecimalDisplay.clamp(settings.decimalPlaces),
+                dark = dark,
+                pixel = pixel,
+                primary = primary,
+                secondary = secondary,
+                onSelect = { onSettingsChange(settings.copy(decimalPlaces = it)) },
+            )
+
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_imaginary_numbers),
+                hint = stringResource(R.string.settings_imaginary_numbers_hint),
+                checked = settings.numberDomain == com.example.mobilemathstudio.settings.NumberDomain.Complex,
+                dark = dark,
+                pixel = pixel,
+                primary = primary,
+                muted = muted,
+                onToggle = { enabled ->
+                    onSettingsChange(
+                        settings.copy(
+                            numberDomain = if (enabled) {
+                                com.example.mobilemathstudio.settings.NumberDomain.Complex
+                            } else {
+                                com.example.mobilemathstudio.settings.NumberDomain.Real
+                            },
+                        ),
+                    )
+                },
+            )
+
+            HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
+
+            SectionLabel(stringResource(R.string.settings_experimental), scheme.primary, pixel)
+            ExperimentalMathCadRow(
+                enabled = settings.experimentalMathCad,
+                dark = dark,
+                pixel = pixel,
+                primary = primary,
+                muted = muted,
+                onToggle = { onSettingsChange(settings.copy(experimentalMathCad = it)) },
+            )
+            AnimatedVisibility(
+                visible = settings.experimentalMathCad,
+                enter = expandVertically(animationSpec = PixelMotion.spatial(animations)) +
+                    fadeIn(animationSpec = PixelMotion.effects(animations)),
+                exit = shrinkVertically(animationSpec = PixelMotion.fastSpatial(animations)) +
+                    fadeOut(animationSpec = PixelMotion.effects(animations)),
+            ) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_mathcad_snap_grid),
+                    hint = stringResource(R.string.settings_mathcad_snap_grid_hint),
+                    checked = settings.mathCadSnapGrid,
+                    dark = dark,
+                    pixel = pixel,
+                    primary = primary,
+                    muted = muted,
+                    onToggle = { onSettingsChange(settings.copy(mathCadSnapGrid = it)) },
+                )
+            }
+
+            HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
+
+            val showPerformanceModes = settings.liquidGlassEnabled
+            SectionLabel(
+                stringResource(if (showPerformanceModes) R.string.settings_performance else R.string.settings_fps),
+                scheme.primary,
+                pixel,
+            )
+            AnimatedVisibility(
+                visible = showPerformanceModes,
+                enter = expandVertically(animationSpec = PixelMotion.spatial(animations)) +
+                    fadeIn(animationSpec = PixelMotion.effects(animations)),
+                exit = shrinkVertically(animationSpec = PixelMotion.fastSpatial(animations)) +
+                    fadeOut(animationSpec = PixelMotion.effects(animations)),
+            ) {
+                ChipRow(
+                    options = PerformanceMode.entries.map { it to performanceLabel(it) },
+                    selected = settings.performanceMode,
+                    onSelect = { onSettingsChange(settings.copy(performanceMode = it)) },
+                    dark = dark,
+                    pixel = pixel,
+                )
+            }
+            Text(
+                text = stringResource(
+                    R.string.settings_performance_status,
+                    "%.0f".format(performance.fps),
+                    performance.effectiveMode.name,
+                    if (performance.autoDowngraded) stringResource(R.string.settings_auto_downgraded) else "",
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
+            )
+
+            HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
+
+            SectionLabel(stringResource(R.string.settings_support), scheme.primary, pixel)
+            Text(
+                text = stringResource(R.string.settings_support_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
+            )
+            SupportEmailRow(
+                email = stringResource(R.string.settings_support_email),
+                primary = primary,
+            )
+
+            HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
+            SectionLabel(stringResource(R.string.settings_about), scheme.primary, pixel)
+            Text(
+                text = stringResource(R.string.settings_version, APP_VERSION_NAME),
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
             )
         }
+    }
 
-        HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
-
-        val showPerformanceModes = !pixel && settings.liquidGlassEnabled
-        SectionLabel(
-            stringResource(if (showPerformanceModes) R.string.settings_performance else R.string.settings_fps),
-            if (pixel) scheme.primary else secondary,
-            pixel,
-        )
-        if (!pixel) {
-        LiquidGlassToggleRow(
-            enabled = settings.liquidGlassEnabled,
-            dark = dark,
-            primary = primary,
-            muted = muted,
-            onToggle = { onSettingsChange(settings.copy(liquidGlassEnabled = it)) },
-        )
+    if (glassEnabled && backdropState != null) {
+        Box(
+            modifier = rootModifier
+                .fillMaxHeight()
+                .padding(vertical = 10.dp, horizontal = 8.dp),
+        ) {
+            com.example.mobilemathstudio.ui.glass.LiquidGlassSurface(
+                backdropState = backdropState,
+                params = drawerGlassParams,
+                drawOuterShadow = true,
+                modifier = Modifier.fillMaxHeight(),
+            ) {
+                panelBody()
+            }
         }
-        if (showPerformanceModes) {
-        ChipRow(
-            options = PerformanceMode.entries.map { it to performanceLabel(it) },
-            selected = settings.performanceMode,
-            onSelect = { onSettingsChange(settings.copy(performanceMode = it)) },
-            dark = dark,
-            pixel = pixel,
-        )
+    } else {
+        Box(
+            modifier = rootModifier
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp))
+                .background(surface),
+        ) {
+            panelBody()
         }
-        Text(
-            text = stringResource(
-                R.string.settings_performance_status,
-                "%.0f".format(performance.fps),
-                performance.effectiveMode.name,
-                if (performance.autoDowngraded) stringResource(R.string.settings_auto_downgraded) else "",
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = muted,
-        )
-
-        HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
-
-        SectionLabel(stringResource(R.string.settings_support), if (pixel) scheme.primary else secondary, pixel)
-        Text(
-            text = stringResource(R.string.settings_support_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = muted,
-        )
-        SupportEmailRow(
-            email = stringResource(R.string.settings_support_email),
-            primary = primary,
-        )
-
-        HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
-        SectionLabel(stringResource(R.string.settings_about), if (pixel) scheme.primary else secondary, pixel)
-        Text(
-            text = stringResource(R.string.settings_version, APP_VERSION_NAME),
-            style = MaterialTheme.typography.bodyMedium,
-            color = muted,
-        )
     }
 }
 
@@ -355,16 +365,30 @@ private fun KeyboardPageKeysRow(
     muted: Color,
     onToggle: (Boolean) -> Unit,
 ) {
+    val glass = LocalLiquidGlassEnabled.current
     val bg = when {
+        pixel && glass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (dark) 0.54f else 0.66f)
         pixel -> MaterialTheme.colorScheme.surfaceContainerHigh
         dark -> Color.White.copy(alpha = 0.06f)
         else -> WinLightSurfaceElevated
     }
+    val rowShape = RoundedCornerShape(20.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(rowShape)
             .background(bg)
+            .then(
+                if (glass) {
+                    Modifier.border(
+                        0.7.dp,
+                        if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f),
+                        rowShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .clickable { onToggle(!enabled) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -407,16 +431,30 @@ private fun SettingsSwitchRow(
     muted: Color,
     onToggle: (Boolean) -> Unit,
 ) {
+    val glass = LocalLiquidGlassEnabled.current
     val bg = when {
+        pixel && glass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (dark) 0.54f else 0.66f)
         pixel -> MaterialTheme.colorScheme.surfaceContainerHigh
         dark -> Color.White.copy(alpha = 0.06f)
         else -> WinLightSurfaceElevated
     }
+    val rowShape = RoundedCornerShape(20.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(rowShape)
             .background(bg)
+            .then(
+                if (glass) {
+                    Modifier.border(
+                        0.7.dp,
+                        if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f),
+                        rowShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .clickable { onToggle(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -452,19 +490,33 @@ private fun ExperimentalMathCadRow(
     onToggle: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bg = when {
+    val glass = LocalLiquidGlassEnabled.current
+    val baseBg = when {
         pixel && enabled -> scheme.secondaryContainer
         pixel -> scheme.surfaceContainerHigh
         dark -> Color.White.copy(alpha = 0.06f)
         else -> WinLightSurfaceElevated
     }
+    val bg = if (glass) baseBg.copy(alpha = if (enabled) 0.78f else if (dark) 0.54f else 0.66f) else baseBg
     val titleColor = if (pixel && enabled) scheme.onSecondaryContainer else primary
     val hintColor = if (pixel && enabled) scheme.onSecondaryContainer.copy(alpha = 0.78f) else muted
+    val rowShape = RoundedCornerShape(24.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(rowShape)
             .background(bg)
+            .then(
+                if (glass) {
+                    Modifier.border(
+                        0.7.dp,
+                        if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f),
+                        rowShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .clickable { onToggle(!enabled) }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -149,7 +149,7 @@ object TrigSymbolic {
     }
 
     private fun sinEq(variable: String, u: Linear, c: Double): SolveOutcome? {
-        if (abs(c) > 1.0 + EPS) return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+        if (abs(c) > 1.0 + EPS) return SolveOutcome.Info(SolveMessages.NO_REAL)
         if (abs(c) <= EPS) {
             return liftFamilies(variable, u, listOf("πn"), indexVar = "n")
         }
@@ -164,7 +164,7 @@ object TrigSymbolic {
     }
 
     private fun cosEq(variable: String, u: Linear, c: Double): SolveOutcome? {
-        if (abs(c) > 1.0 + EPS) return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
+        if (abs(c) > 1.0 + EPS) return SolveOutcome.Info(SolveMessages.NO_REAL)
         if (abs(c) <= EPS) {
             return liftFamilies(variable, u, listOf("π/2 + πn"), indexVar = "n")
         }

@@ -80,13 +80,13 @@ internal fun DrawScope.drawGracefulFallbackOverlay(
     val lightStart = Offset(cx + lx * diag * 0.55f, cy + ly * diag * 0.55f)
     val shadowEnd = Offset(cx - lx * diag * 0.55f, cy - ly * diag * 0.55f)
 
-    // 1. Calm flat frosted surface (tinted for legibility without blinding glare in light theme).
-    val baseTint = if (params.darkGlass) Color(0xFF1A1D24) else Color(0xFFEAEFF5)
+    // 1. Calm theme-tinted frosted surface (preserves Material You palette tint even in fallback tiers).
+    val baseTint = params.tintComposeColor()
     val fillAlpha = when {
-        hasNativeBackdropBlur && params.darkGlass -> (params.tintAlpha + 0.38f + touchActive * 0.08f).coerceIn(0.28f, 0.72f)
-        hasNativeBackdropBlur -> (params.tintAlpha + 0.56f + touchActive * 0.06f).coerceIn(0.45f, 0.78f)
-        params.darkGlass -> (params.tintAlpha + 0.78f + touchActive * 0.08f).coerceIn(0.68f, 0.90f)
-        else -> (params.tintAlpha + 0.84f + touchActive * 0.06f).coerceIn(0.76f, 0.94f)
+        hasNativeBackdropBlur && params.darkGlass -> (params.tintAlpha + 0.30f + touchActive * 0.08f).coerceIn(0.28f, 0.72f)
+        hasNativeBackdropBlur -> (params.tintAlpha + 0.34f + touchActive * 0.06f).coerceIn(0.45f, 0.80f)
+        params.darkGlass -> (params.tintAlpha + 0.58f + touchActive * 0.08f).coerceIn(0.68f, 0.90f)
+        else -> (params.tintAlpha + 0.44f + touchActive * 0.06f).coerceIn(0.76f, 0.94f)
     }
     val flatColor = baseTint.copy(alpha = fillAlpha)
 

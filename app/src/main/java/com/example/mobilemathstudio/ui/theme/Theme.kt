@@ -42,7 +42,10 @@ val LocalAccentColor = staticCompositionLocalOf { WindowsAccentBlue }
 val LocalAnimationsEnabled = staticCompositionLocalOf { true }
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
-val LocalDesignStyle = staticCompositionLocalOf { DesignStyle.LiquidGlass }
+/** Shared live canvas backdrop for any floating M3 Expressive Liquid Glass surface (top bar, drawer, dock, pills). */
+val LocalLiquidGlassBackdrop = staticCompositionLocalOf<com.example.mobilemathstudio.ui.glass.LiquidGlassBackdropState?> { null }
+/** Unified design system is Material 3 Expressive (`GooglePixel`) everywhere since v0.1.12. */
+val LocalDesignStyle = staticCompositionLocalOf { DesignStyle.GooglePixel }
 
 /** How multi-variable answers are printed wherever a result is shown. */
 val LocalAnswerLayout = staticCompositionLocalOf { AnswerLayout.Column }
@@ -101,64 +104,28 @@ fun resolveDarkTheme(themeMode: ThemeMode): Boolean = when (themeMode) {
 @Composable
 fun MathCadTheme(
     themeMode: ThemeMode = ThemeMode.System,
-    accentColor: Color = WindowsAccentBlue,
+    @Suppress("UNUSED_PARAMETER") accentColor: Color = WindowsAccentBlue,
     performance: PerformanceSnapshot = PerformanceSnapshot(),
     answerLayout: AnswerLayout = AnswerLayout.Column,
     decimalPlaces: Int = DecimalDisplay.DEFAULT_PLACES,
     language: AppLanguage = AppLanguage.System,
     liquidGlassEnabled: Boolean = true,
-    designStyle: DesignStyle = DesignStyle.LiquidGlass,
+    @Suppress("UNUSED_PARAMETER") designStyle: DesignStyle = DesignStyle.GooglePixel,
     pixelPalette: PixelPalette = PixelPalette.System,
     content: @Composable () -> Unit,
 ) {
-    if (designStyle == DesignStyle.GooglePixel) {
-        PixelTheme(
-            themeMode = themeMode,
-            performance = performance,
-            answerLayout = answerLayout,
-            decimalPlaces = decimalPlaces,
-            language = language,
-            pixelPalette = pixelPalette,
-            content = content,
-        )
-        return
-    }
-    val darkTheme = resolveDarkTheme(themeMode)
-    val colorScheme = if (darkTheme) darkScheme(accentColor) else lightScheme(accentColor)
-    val effectiveGlassQuality = if (liquidGlassEnabled) performance.glassQuality else GlassQuality.Scrim
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
-            }
-        }
-    }
-    val localizedContext = rememberLocalizedContext(language)
-
-    CompositionLocalProvider(
-        LocalContext provides localizedContext,
-        LocalConfiguration provides localizedContext.resources.configuration,
-        LocalResources provides localizedContext.resources,
-        LocalAccentColor provides accentColor,
-        LocalAnimationsEnabled provides performance.animationsEnabled,
-        LocalAnswerLayout provides answerLayout,
-        LocalDecimalPlaces provides DecimalDisplay.clamp(decimalPlaces),
-        LocalGlassQuality provides effectiveGlassQuality,
-        LocalLiquidGlassEnabled provides liquidGlassEnabled,
-        LocalDesignStyle provides DesignStyle.LiquidGlass,
-        LocalIsDarkTheme provides darkTheme,
-    ) {
-        key(language) {
-            MaterialTheme(
-                colorScheme = colorScheme,
-                typography = Typography,
-                content = content,
-            )
-        }
-    }
+    // Unified Material 3 Expressive design system (`MaterialExpressiveTheme` + `MotionScheme.expressive()`)
+    // with optional AGSL Liquid Glass overlay controlled strictly by `liquidGlassEnabled`.
+    PixelTheme(
+        themeMode = themeMode,
+        performance = performance,
+        answerLayout = answerLayout,
+        decimalPlaces = decimalPlaces,
+        language = language,
+        liquidGlassEnabled = liquidGlassEnabled,
+        pixelPalette = pixelPalette,
+        content = content,
+    )
 }
 
 private val PixelExpressiveShapes = Shapes(
@@ -171,8 +138,8 @@ private val PixelExpressiveShapes = Shapes(
 
 /**
  * Official Material 3 Expressive theme (`MaterialExpressiveTheme` + `MotionScheme.expressive()`).
- * Shaders stay off for this composition even if the stored Liquid Glass switch is still on,
- * so returning to the standard preset restores glass exactly as it was saved.
+ * When [liquidGlassEnabled] is true, floating surfaces overlay theme-tinted AGSL Liquid Glass
+ * while preserving 100% of M3 Expressive shapes, palette colors, and expressive spring physics.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -182,15 +149,17 @@ private fun PixelTheme(
     answerLayout: AnswerLayout,
     decimalPlaces: Int,
     language: AppLanguage,
+    liquidGlassEnabled: Boolean,
     pixelPalette: PixelPalette,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = resolveDarkTheme(themeMode)
     val context = LocalContext.current
-    val pixelAnimations = true
+    val animations = if (liquidGlassEnabled) performance.animationsEnabled else true
+    val effectiveGlassQuality = if (liquidGlassEnabled) performance.glassQuality else GlassQuality.Scrim
     val colorScheme = rememberFlowingScheme(
         PixelColors.scheme(context, pixelPalette, darkTheme),
-        pixelAnimations,
+        animations,
     )
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -208,13 +177,11 @@ private fun PixelTheme(
         LocalConfiguration provides localizedContext.resources.configuration,
         LocalResources provides localizedContext.resources,
         LocalAccentColor provides colorScheme.primary,
-        // Pixel preset has zero GPU blur shaders, so expressive springs run cleanly at 60/120 FPS
-        // and must not be silently disabled by Liquid Glass's Auto FPS downgrader.
-        LocalAnimationsEnabled provides pixelAnimations,
+        LocalAnimationsEnabled provides animations,
         LocalAnswerLayout provides answerLayout,
         LocalDecimalPlaces provides DecimalDisplay.clamp(decimalPlaces),
-        LocalGlassQuality provides GlassQuality.Scrim,
-        LocalLiquidGlassEnabled provides false,
+        LocalGlassQuality provides effectiveGlassQuality,
+        LocalLiquidGlassEnabled provides liquidGlassEnabled,
         LocalDesignStyle provides DesignStyle.GooglePixel,
         LocalIsDarkTheme provides darkTheme,
     ) {
