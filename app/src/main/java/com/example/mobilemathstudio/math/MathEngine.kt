@@ -9,15 +9,17 @@ import kotlin.math.sqrt
  */
 object MathEngine {
 
-    fun solve(raw: String): SolveOutcome {
+    fun solve(raw: String): SolveOutcome =
+        DomainContract.enforceReal(solveRealRaw(raw))
+
+    private fun solveRealRaw(raw: String): SolveOutcome {
         return try {
             CalculusAndMatrixSolver.solve(raw, complex = false)?.let { return it }
             val prepared = SymjaEngine.prepareUserInput(raw)
-            // `ix - 3 = 0` is an equation in x over the imaginaries. Real mode
-            // solves it exactly, then drops every root whose imaginary part is not zero.
+            // Real mode is strictly ℝ: if the user typed `i`, evaluate over ℂ then
+            // let [DomainContract.enforceReal] keep only strictly real results (e.g. `i^2 = -1`).
             if (SymjaEngine.hasImaginaryUnit(prepared)) {
-                val complex = SymjaEngine.solveComplex(prepared)
-                return if ('=' in prepared) realsOnly(complex) else complex
+                return SymjaEngine.solveComplex(prepared)
             }
             // Decimal literals are rationalized only for equations. `1/2 + 1/3`
             // and the other expression path stay on the unchanged evaluator.
@@ -98,11 +100,9 @@ object MathEngine {
         Regex("""(?<![A-Za-z])i(?![A-Za-z])""").containsMatchIn(text)
 
     /**
-     * Complex branch. The real [solve] path is unchanged and stays the default.
-     */
-    /**
-     * Complex branch ("Imaginary numbers: ON"): strictly extends ℝ to ℂ (ℝ ∪ ℂ),
-     * never dropping valid real roots (such as logarithmic equations with ODZ).
+     * Complex branch ("Imaginary numbers: ON"): strictly extends ℝ to ℂ = ℝ ∪ (ℂ \ ℝ).
+     * Guarantees the invariant `RealRoots(E) ⊆ ComplexRoots(E)` for every real-coefficient
+     * equation by uniting real-domain roots with complex-domain roots via [DomainContract].
      */
     fun solveComplex(raw: String): SolveOutcome {
         return try {
@@ -112,24 +112,29 @@ object MathEngine {
             if (!hasI) {
                 if (CasSolver.looksLikeOde(raw)) return SymjaEngine.solve(raw)
                 InequalityDomainSolver.solve(raw)?.let { return it }
-                TrigSymbolic.solve(raw)?.let { return it }
-                // Real-domain transcendental/ODZ equations (ln, log, log_b, |x|, √) keep every valid real root.
-                if ('=' in raw && isRealOdzEquation(raw)) {
-                    val exactSource = CasSolver.rationalizeDecimalLiterals(raw)
-                    CasSolver.solve(exactSource)?.let { cas ->
-                        if (cas is SolveOutcome.Solutions) return cas
-                    }
+                // Only short-circuit real trig when real periodic families exist (e.g. `2cos²x - sinx - 1 = 0`).
+                // Never short-circuit `No solutions` (e.g. `sin(x) = 2` has complex roots!).
+                TrigSymbolic.solve(raw)?.let { trig ->
+                    if (trig is SolveOutcome.Solutions) return trig
                 }
             }
+
             val complexOutcome = SymjaEngine.solveComplex(raw)
-            if (hasI || complexOutcome is SolveOutcome.Solutions || complexOutcome is SolveOutcome.Value) {
-                complexOutcome
-            } else {
-                // If Symja's complex branch found nothing, never drop valid real solutions.
+            if (hasI) return complexOutcome
+
+            if ('=' in raw) {
+                // Enforce RealRoots(E) ⊆ ComplexRoots(E) for every real-coefficient equation:
+                // preserves odd roots (`∛(2x-1)=-3` → `-13`), log ODZ roots (`ln(x^2-3)=ln(2x)` → `3`),
+                // and exact real roots alongside all complex roots (`x^3+8=0`, `x^4-16=0`).
                 val realOutcome = solve(raw)
-                if (realOutcome is SolveOutcome.Solutions || realOutcome is SolveOutcome.Value) realOutcome
-                else complexOutcome
+                return DomainContract.mergeRealAndComplex(realOutcome, complexOutcome)
             }
+
+            if (complexOutcome is SolveOutcome.Value) {
+                return DomainContract.mergeRealAndComplex(SolveOutcome.Info(""), complexOutcome)
+            }
+            val realOutcome = solve(raw)
+            DomainContract.mergeRealAndComplex(realOutcome, complexOutcome)
         } catch (_: Throwable) {
             SolveOutcome.Error("Could not evaluate", 0, 0)
         }
@@ -160,7 +165,7 @@ object MathEngine {
         if (cleaned.size < 2) {
             return SolveOutcome.Error("System needs at least 2 equations", 0, 0)
         }
-        return try {
+        val rawResult = try {
             InequalityDomainSolver.solveSystemInequalities(cleaned)?.let { return it }
             solveMixedEquationInequalitySystem(cleaned)?.let { return it }
 
@@ -170,10 +175,7 @@ object MathEngine {
             val queryRows = cleaned.filter { '=' !in it }
             if (relationRows.isNotEmpty() && queryRows.isNotEmpty()) {
                 val baseOutcome = if (relationRows.size >= 2) {
-                    SymjaEngine.solveSystem(
-                        relationRows,
-                        complex = domain == com.example.mobilemathstudio.settings.NumberDomain.Complex,
-                    )
+                    solveSystemCore(relationRows, domain)
                 } else {
                     if (domain == com.example.mobilemathstudio.settings.NumberDomain.Complex) {
                         solveComplex(relationRows.single())
@@ -207,25 +209,46 @@ object MathEngine {
                             extraDec += "$q = ${qRes.decimal ?: qRes.exact}"
                         }
                     }
-                    if (extraExact.isEmpty()) return baseOutcome
-                    val combinedExact = baseOutcome.exactLines + extraExact
-                    val combinedDec = (baseOutcome.decimalLines ?: baseOutcome.exactLines) + extraDec
-                    return SolveOutcome.Solutions(
-                        exactLines = combinedExact,
-                        decimalLines = combinedDec.takeIf { it != combinedExact },
-                        latex = combinedExact.joinToString("; "),
-                    )
+                    if (extraExact.isEmpty()) baseOutcome
+                    else {
+                        val combinedExact = baseOutcome.exactLines + extraExact
+                        val combinedDec = (baseOutcome.decimalLines ?: baseOutcome.exactLines) + extraDec
+                        SolveOutcome.Solutions(
+                            exactLines = combinedExact,
+                            decimalLines = combinedDec.takeIf { it != combinedExact },
+                            latex = combinedExact.joinToString("; "),
+                        )
+                    }
+                } else {
+                    baseOutcome
                 }
-                return baseOutcome
+            } else {
+                solveSystemCore(cleaned, domain)
             }
-
-            SymjaEngine.solveSystem(
-                cleaned,
-                complex = domain == com.example.mobilemathstudio.settings.NumberDomain.Complex,
-            )
         } catch (_: Throwable) {
             SolveOutcome.Error("Could not solve system", 0, 0)
         }
+        return if (domain == com.example.mobilemathstudio.settings.NumberDomain.Real) {
+            DomainContract.enforceReal(rawResult)
+        } else {
+            rawResult
+        }
+    }
+
+    private fun solveSystemCore(
+        cleaned: List<String>,
+        domain: com.example.mobilemathstudio.settings.NumberDomain,
+    ): SolveOutcome {
+        val isComplex = domain == com.example.mobilemathstudio.settings.NumberDomain.Complex
+        if (!isComplex) {
+            return DomainContract.enforceReal(SymjaEngine.solveSystem(cleaned, complex = false))
+        }
+        val complexOut = SymjaEngine.solveSystem(cleaned, complex = true)
+        val hasExplicitI = cleaned.any { SymjaEngine.hasImaginaryUnit(SymjaEngine.prepareUserInput(it)) }
+        if (hasExplicitI) return complexOut
+        // Preserve every real solution tuple in Complex mode (`RealRoots ⊆ ComplexRoots`).
+        val realOut = DomainContract.enforceReal(SymjaEngine.solveSystem(cleaned, complex = false))
+        return DomainContract.mergeRealAndComplex(realOut, complexOut)
     }
 
     /**

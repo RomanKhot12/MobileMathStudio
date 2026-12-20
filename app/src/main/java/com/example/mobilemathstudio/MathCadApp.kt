@@ -426,6 +426,7 @@ fun MathCadApp() {
                 }
                 val onNumberDomain = remember {
                     { domain: com.example.mobilemathstudio.settings.NumberDomain ->
+                        typeCanvas.numberDomain = domain
                         settings = latestSettings.value.copy(numberDomain = domain)
                     }
                 }

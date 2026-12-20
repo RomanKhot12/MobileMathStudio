@@ -579,8 +579,17 @@ object SymjaEngine {
         val e = eval()
         val simplified = e.evaluate("Simplify($symja)") ?: e.evaluate(symja)
             ?: return SolveOutcome.Error("Cannot evaluate")
-        val exact = shownValue(simplified)
-        val decimal = runCatching { formatDecimal(e.evaluate("N($symja)")!!) }.getOrNull()
+        if (!DomainContract.isStrictlyRealExpr(simplified, e)) {
+            return SolveOutcome.Info(SolveMessages.NO_REAL)
+        }
+        val exact = DomainContract.cleanImaginaryZeros(shownValue(simplified))
+        if (!DomainContract.isStrictlyRealText(exact)) {
+            return SolveOutcome.Info(SolveMessages.NO_REAL)
+        }
+        val decimal = runCatching {
+            val n = e.evaluate("N($symja)") ?: return@runCatching null
+            if (!DomainContract.isStrictlyRealExpr(n, e)) null else formatDecimal(n)
+        }.getOrNull()
         return SolveOutcome.Value(exact = exact, decimal = decimal, latex = exact)
     }
 
@@ -672,25 +681,14 @@ object SymjaEngine {
      * cannot be evaluated numerically and are kept.
      */
     /**
-     * Real mode is closed: a value is kept only when its imaginary part is
-     * numerically zero. A bare `I` that cannot be proved real is dropped.
+     * Real mode is strictly closed: delegates to [DomainContract.isStrictlyRealExpr]
+     * as the single source of truth across equations, expressions, and systems.
      */
-    private fun isRealSolution(candidate: IExpr): Boolean = runCatching {
-        val text = candidate.toString()
-        val looksImaginary = text.contains("Complex") || BARE_I.containsMatchIn(text)
-        val imaginary = eval().evaluate("Im($candidate)")
-        val numeric = imaginary?.let { eval().evaluate("N($it)") }
-        if (numeric != null && !numeric.isAST && !numeric.isSymbol) {
-            return abs(numeric.evalDouble()) < 1e-8
-        }
-        !looksImaginary
-    }.getOrElse {
-        val text = candidate.toString()
-        !(text.contains("Complex") || BARE_I.containsMatchIn(text))
-    }
+    private fun isRealSolution(candidate: IExpr): Boolean =
+        DomainContract.isStrictlyRealExpr(candidate, eval())
 
-    /** Right-hand side after pretty-printing. A standalone `i` is the imaginary unit. */
-    private fun prettyIsReal(value: String): Boolean = !BARE_I_PRETTY.containsMatchIn(value)
+    /** Right-hand side after pretty-printing. Delegates to [DomainContract.isStrictlyRealText]. */
+    private fun prettyIsReal(value: String): Boolean = DomainContract.isStrictlyRealText(value)
 
     /** Equation and system roots. A machine float from a decimal coefficient becomes a fraction. */
     private fun shownRoot(expr: IExpr): String {
@@ -778,8 +776,16 @@ object SymjaEngine {
                 node.isList -> {
                     for (i in 1 until node.size()) walk(node.getAt(i))
                 }
+                node.isAST && node.head().toString() == "ConditionalExpression" && node.size() >= 2 -> {
+                    walk(node.first())
+                }
                 node.isRule || node.isRuleDelayed -> {
-                    out += node.second()
+                    val rhs = node.second()
+                    if (rhs.isAST && rhs.head().toString() == "ConditionalExpression" && rhs.size() >= 2) {
+                        out += rhs.first()
+                    } else {
+                        out += rhs
+                    }
                 }
                 node.isAST && node.head() == F.Or -> {
                     for (i in 1 until node.size()) walk(node.getAt(i))
@@ -1090,6 +1096,7 @@ object SymjaEngine {
             roots = extractSolutions(reduced)
         }
         if (roots.isEmpty()) {
+            solveComplexTranscendental(exactPrepared, variable, e)?.let { return it }
             return SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
         }
         val displayVar = decodeSubscripts(variable)
@@ -1097,15 +1104,87 @@ object SymjaEngine {
         val decimalLines = mutableListOf<String>()
         val seen = linkedSetOf<String>()
         for (root in roots) {
-            val shown = decodeSubscripts(algebraicForm(root))
+            val shown = DomainContract.cleanImaginaryZeros(decodeSubscripts(algebraicForm(root)))
             val line = "$displayVar = $shown"
             if (!seen.add(line)) continue
             exactLines += line
-            decimalLines += "$displayVar = ${complexDecimal(root)?.let(::decodeSubscripts) ?: shown}"
+            val dec = complexDecimal(root)?.let { DomainContract.cleanImaginaryZeros(decodeSubscripts(it)) } ?: shown
+            decimalLines += "$displayVar = $dec"
         }
         SolveOutcome.Solutions(
             exactLines = exactLines,
             decimalLines = decimalLines.takeIf { it != exactLines },
+            latex = exactLines.joinToString(", "),
+        )
+    }
+
+    /**
+     * Exact closed-form complex solutions for elementary transcendental equations
+     * where Symja's `Solve`/`Reduce` can return empty:
+     * - `e^x = c` (`c < 0`) → `x = iπ` (or `ln(|c|) + iπ`)
+     * - `sin(x) = c` (`|c| > 1`) → `x = ±π/2 ± i·ln(|c| + √(c² - 1))`
+     * - `cos(x) = c` (`|c| > 1`) → `x = (0 or π) ± i·ln(|c| + √(c² - 1))`
+     */
+    private fun solveComplexTranscendental(raw: String, variable: String, e: ExprEvaluator): SolveOutcome? {
+        val compact = raw.replace(" ", "").replace("−", "-")
+        val eqIdx = compact.indexOf('=')
+        if (eqIdx <= 0) return null
+        val lhs = compact.take(eqIdx)
+        val rhs = compact.substring(eqIdx + 1)
+        val cVal = runCatching { MathEngine.evaluate(MathEngine.normalizeForCheck(rhs), emptyMap()) }.getOrNull()
+            ?: return null
+        if (!cVal.isFinite()) return null
+        val displayVar = decodeSubscripts(variable)
+        val sRhs = toSymjaInput(rhs)
+
+        // 1) e^x = c with c < 0  (e.g. e^x = -1 -> x = iπ)
+        if (lhs.equals("e^$variable", ignoreCase = true) || lhs.equals("exp($variable)", ignoreCase = true)) {
+            if (cVal < 0.0) {
+                val root = e.evaluate("Simplify(Log($sRhs))") ?: return null
+                val shown = DomainContract.cleanImaginaryZeros(decodeSubscripts(algebraicForm(root)))
+                val dec = complexDecimal(root)?.let { DomainContract.cleanImaginaryZeros(decodeSubscripts(it)) } ?: shown
+                val exactLine = "$displayVar = $shown"
+                val decLine = "$displayVar = $dec"
+                return SolveOutcome.Solutions(
+                    exactLines = listOf(exactLine),
+                    decimalLines = listOf(decLine).takeIf { it != listOf(exactLine) },
+                    latex = exactLine,
+                )
+            }
+        }
+
+        // 2) sin(x) = c with |c| > 1  (e.g. sin(x) = 2 -> π/2 ± i·ln(2 + √3))
+        if (lhs.equals("sin($variable)", ignoreCase = true) && abs(cVal) > 1.0 + 1e-9) {
+            val baseAngle = if (cVal > 0) "Pi/2" else "-Pi/2"
+            val absC = if (cVal > 0) sRhs else "-($sRhs)"
+            val r1 = e.evaluate("Simplify($baseAngle - I*Log(($absC) + Sqrt(($absC)^2 - 1)))") ?: return null
+            val r2 = e.evaluate("Simplify($baseAngle + I*Log(($absC) + Sqrt(($absC)^2 - 1)))") ?: return null
+            return formatComplexRootList(displayVar, listOf(r1, r2))
+        }
+
+        // 3) cos(x) = c with |c| > 1  (e.g. cos(x) = 2 -> ±i·ln(2 + √3))
+        if (lhs.equals("cos($variable)", ignoreCase = true) && abs(cVal) > 1.0 + 1e-9) {
+            val baseAngle = if (cVal > 0) "0" else "Pi"
+            val absC = if (cVal > 0) sRhs else "-($sRhs)"
+            val r1 = e.evaluate("Simplify($baseAngle - I*Log(($absC) + Sqrt(($absC)^2 - 1)))") ?: return null
+            val r2 = e.evaluate("Simplify($baseAngle + I*Log(($absC) + Sqrt(($absC)^2 - 1)))") ?: return null
+            return formatComplexRootList(displayVar, listOf(r1, r2))
+        }
+        return null
+    }
+
+    private fun formatComplexRootList(displayVar: String, roots: List<IExpr>): SolveOutcome.Solutions {
+        val exactLines = mutableListOf<String>()
+        val decLines = mutableListOf<String>()
+        for (r in roots) {
+            val shown = DomainContract.cleanImaginaryZeros(decodeSubscripts(algebraicForm(r)))
+            val dec = complexDecimal(r)?.let { DomainContract.cleanImaginaryZeros(decodeSubscripts(it)) } ?: shown
+            exactLines += "$displayVar = $shown"
+            decLines += "$displayVar = $dec"
+        }
+        return SolveOutcome.Solutions(
+            exactLines = exactLines,
+            decimalLines = decLines.takeIf { it != exactLines },
             latex = exactLines.joinToString(", "),
         )
     }
@@ -1167,6 +1246,7 @@ object SymjaEngine {
         if (mag.isEmpty() || mag.any { it == '+' || it == '-' || it == ' ' }) return null
         val core = when {
             mag == "1" -> "i"
+            mag == "π" -> "iπ"
             // Single radical without fraction/product: `√3` → `i√3` (no redundant `(√(3))i`).
             Regex("""^\d*√\d+$""").matches(mag) -> "i$mag"
             mag.any { it == '/' || it == '√' || it == '*' } -> "($mag)i"
@@ -1183,6 +1263,10 @@ object SymjaEngine {
             .replace(Regex("""(?<![A-Za-z0-9])-1\s*\*\s*I\b"""), "-I")
             .replace(Regex("""\bI\s*\*\s*1\b"""), "I")
         s = s.replace(Regex("""\bI\b"""), "i")
+        // Remove raw `*` around `i`, `π`, and symbolic factors (`i*π + 2i*π*k` → `iπ + 2iπk`).
+        s = s
+            .replace(Regex("""(\d)\s*\*\s*([A-Za-zπ√(])"""), "$1$2")
+            .replace(Regex("""([A-Za-zπ)])\s*\*\s*([A-Za-zπ√(])"""), "$1$2")
         return s
     }
 

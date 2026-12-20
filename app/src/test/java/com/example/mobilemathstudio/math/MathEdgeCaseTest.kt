@@ -81,9 +81,13 @@ class MathEdgeCaseTest {
 
     @Test
     fun negativeRadicandGoesComplexNotSilentlyPositive() {
-        val result = value("√(-4)")
-        assertTrue("exact was ${result.exact}", result.exact.contains("i"))
-        assertTrue("exact was ${result.exact}", !result.exact.contains("Complex"))
+        // Real mode is strictly ℝ: √(-4) has no real value (neither silently +2 nor leaking 2i).
+        val real = MathEngine.solve("√(-4)")
+        assertTrue("Expected Info in Real mode, got $real", real is SolveOutcome.Info)
+        // Complex mode evaluates √(-4) cleanly to 2i (never raw Complex[0, 2]).
+        val complex = MathEngine.solveComplex("√(-4)") as SolveOutcome.Value
+        assertTrue("exact was ${complex.exact}", complex.exact.contains("2i"))
+        assertTrue("exact was ${complex.exact}", !complex.exact.contains("Complex"))
     }
 
     @Test

@@ -290,8 +290,11 @@ object WorksheetEngine {
             val name = varMatch.groupValues[1]
             if (name.lowercase() in RESERVED) return
             val rhsRaw = varMatch.groupValues[3].trim()
-            val stored = if (useCache && !cell.cachedExact.isNullOrBlank()) {
-                cell.cachedExact
+            val cacheValid = useCache &&
+                !cell.cachedExact.isNullOrBlank() &&
+                (domain == NumberDomain.Complex || com.example.mobilemathstudio.math.DomainContract.isStrictlyRealText(cell.cachedExact))
+            val stored = if (cacheValid) {
+                cell.cachedExact!!
             } else {
                 val substituted = expand(rhsRaw, variables, functions)
                 when (val outcome = evaluateSingle(substituted, domain)) {
