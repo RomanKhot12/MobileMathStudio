@@ -186,11 +186,18 @@ private fun PixelFloatingTopBar(
         Triple(Icons.Rounded.IosShare, stringResource(R.string.cd_export), onExport),
         Triple(Icons.Rounded.Dashboard, stringResource(R.string.cd_canvas_manager), onOpenCanvasManager),
     )
+    val blurDp = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassBlurDp.current
+    val mirrorStrength = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassMirrorStrength.current
     val barTint = remember(scheme.surfaceContainerHigh, scheme.primary, dark) {
         LiquidGlassPresets.themeTint(scheme.surfaceContainerHigh, scheme.primary, dark)
     }
-    val glassParams = remember(dark, barTint) {
-        LiquidGlassPresets.floatingTopBar(dark = dark, tintColor = barTint)
+    val glassParams = remember(dark, barTint, blurDp, mirrorStrength) {
+        LiquidGlassPresets.floatingTopBar(
+            dark = dark,
+            tintColor = barTint,
+            blurRadiusDp = blurDp,
+            mirrorStrength = mirrorStrength,
+        )
     }
 
     val barContent: @Composable () -> Unit = {

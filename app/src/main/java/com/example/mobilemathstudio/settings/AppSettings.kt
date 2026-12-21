@@ -56,6 +56,10 @@ data class AppSettings(
     val decimalPlaces: Int = DecimalDisplay.DEFAULT_PLACES,
     /** Master switch for GPU Liquid Glass shaders & hardware backdrop blur over M3 Expressive. */
     val liquidGlassEnabled: Boolean = true,
+    /** User-adjustable Liquid Glass backdrop blur radius in dp (`0.0..12.0`, default `2.0`). */
+    val liquidGlassBlurDp: Float = com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_BLUR_RADIUS_DP,
+    /** User-adjustable Liquid Glass rim mirror strength (`0.0..1.0`, default `0.77`). */
+    val liquidGlassMirrorStrength: Float = com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_MIRROR_STRENGTH,
     val designStyle: DesignStyle = DesignStyle.GooglePixel,
     val pixelPalette: PixelPalette = PixelPalette.System,
     /** ℝ by default. ℂ is a separate engine branch and never changes the real solver. */

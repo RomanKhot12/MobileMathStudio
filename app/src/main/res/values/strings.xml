@@ -75,6 +75,10 @@
     <string name="settings_auto_downgraded">(auto)</string>
     <string name="settings_liquid_glass">Liquid Glass effect</string>
     <string name="settings_liquid_glass_hint">Adds crystal-rim refraction glass to panels while keeping your palette and animations</string>
+    <string name="settings_glass_tuning">Glass parameters</string>
+    <string name="settings_glass_blur">Blur</string>
+    <string name="settings_glass_mirror">Mirror strength</string>
+    <string name="settings_glass_reset">Reset to defaults</string>
     <string name="toggle_on">On</string>
     <string name="toggle_off">Off</string>
 

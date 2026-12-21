@@ -74,6 +74,10 @@
     <string name="settings_auto_downgraded">(авто)</string>
     <string name="settings_liquid_glass">Эффект жидкого стекла</string>
     <string name="settings_liquid_glass_hint">Добавляет жидкое стекло на панели, сохраняя цвета палитры и анимации</string>
+    <string name="settings_glass_tuning">Параметры стекла</string>
+    <string name="settings_glass_blur">Размытие</string>
+    <string name="settings_glass_mirror">Сила зеркала</string>
+    <string name="settings_glass_reset">Сбросить по умолчанию</string>
     <string name="toggle_on">Вкл</string>
     <string name="toggle_off">Выкл</string>
 

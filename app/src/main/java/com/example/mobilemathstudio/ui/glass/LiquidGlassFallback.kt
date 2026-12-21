@@ -116,11 +116,19 @@ internal fun DrawScope.drawGracefulFallbackOverlay(
     )
 
     val halfStroke = borderWidth * 0.5f
-    val strokeSize = Size((w - borderWidth).coerceAtLeast(1f), (h - borderWidth).coerceAtLeast(1f))
+    val bL = params.edgeBleed.leftDp * density
+    val bT = params.edgeBleed.topDp * density
+    val bR = params.edgeBleed.rightDp * density
+    val bB = params.edgeBleed.bottomDp * density
+    val strokeTopLeft = Offset(halfStroke - bL, halfStroke - bT)
+    val strokeSize = Size(
+        (w + bL + bR - borderWidth).coerceAtLeast(1f),
+        (h + bT + bB - borderWidth).coerceAtLeast(1f),
+    )
     if (isEllipse) {
         drawOval(
             brush = rimBrush,
-            topLeft = Offset(halfStroke, halfStroke),
+            topLeft = strokeTopLeft,
             size = strokeSize,
             style = Stroke(width = borderWidth),
         )
@@ -128,7 +136,7 @@ internal fun DrawScope.drawGracefulFallbackOverlay(
         val sr = (cornerRadiusPx - halfStroke).coerceAtLeast(0f)
         drawRoundRect(
             brush = rimBrush,
-            topLeft = Offset(halfStroke, halfStroke),
+            topLeft = strokeTopLeft,
             size = strokeSize,
             cornerRadius = CornerRadius(sr, sr),
             style = Stroke(width = borderWidth),

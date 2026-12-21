@@ -659,6 +659,27 @@ class TypeCanvasState {
             deleteSelection()
             return
         }
+        val cell = cells.firstOrNull { it.id == id }
+        // If ALL rows of a system `{` are completely empty, Backspace unwraps the brace
+        // and converts the block back into a plain empty formula cell ready for typing.
+        if (cell != null && cell.kind == CellKind.System && cell.equations.all { it.isBlank() }) {
+            commitEdit {
+                cells = cells.map { current ->
+                    if (current.id != id) current
+                    else current.copy(
+                        kind = CellKind.Formula,
+                        document = MathDocument.empty(),
+                        equations = emptyList(),
+                        activeEquationIndex = 0,
+                        resultExact = null,
+                        resultDecimal = null,
+                        errorMessage = null,
+                        systemMenuOpen = false,
+                    )
+                }
+            }
+            return
+        }
         updateActiveDoc(id) { MathEditor.backspace(it) }
     }
 

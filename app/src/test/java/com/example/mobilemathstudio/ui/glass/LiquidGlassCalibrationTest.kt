@@ -27,23 +27,28 @@ import kotlin.math.hypot
 class LiquidGlassCalibrationTest {
 
     @Test
-    fun floatingTopBarPresetUsesCrystalRimOpticsAndPreservesThemeTint() {
+    fun floatingTopBarPresetUsesExact01121ParametersAndPreservesThemeTint() {
         val mintTint = Color(0xFF1A2A24)
         for (dark in listOf(false, true)) {
             val p = LiquidGlassPresets.floatingTopBar(dark, tintColor = mintTint)
-            // Reduced crystal-clear blur (3.0..4.5 dp) so canvas contours stay gently legible
-            assertEquals(3.6f, p.blurRadiusDp, 1e-5f)
-            assertTrue("Blur must be in 3.0..4.5dp, was ${p.blurRadiusDp}", p.blurRadiusDp in 3.0f..4.5f)
-            assertEquals(0.88f, p.rimCrispness, 1e-5f)
-            // Tight peripheral bevel & shallow reflection axis hug the outer contour
-            assertEquals(6.0f, p.bevelWidthDp, 1e-5f)
-            assertEquals(4.8f, p.mirrorAxisDp, 1e-5f)
-            assertTrue("Mirror axis must stay near edge (< 7dp)", p.mirrorAxisDp < 7f)
-            assertEquals(1.58f, p.ior, 1e-5f)
-            assertEquals(0.036f, p.dispersion, 1e-5f)
+            assertEquals(2.0f, p.blurRadiusDp, 1e-5f)
+            assertEquals(0.0f, p.rimCrispness, 1e-5f)
+            assertEquals(0.28f, p.refractionStrength, 1e-5f)
+            assertEquals(4.0f, p.bevelWidthDp, 1e-5f)
+            assertEquals(1.01f, p.ior, 1e-5f)
+            val dispersionPct = (p.dispersion / LiquidGlassPresets.DISPERSION_MAX) * 100f
+            assertTrue("Dispersion should be ~59%, was $dispersionPct%", dispersionPct in 58.5f..59.5f)
+            assertEquals(0.0885f, p.dispersion, 1e-5f)
+            assertEquals(0.77f, p.mirrorStrength, 1e-5f)
+            assertEquals(9.3f, p.mirrorAxisDp, 1e-5f)
             assertFalse("Debug red mirror axis must be disabled", p.showMirrorAxisOverlay)
-            assertEquals(135f, p.lightAngleDeg, 1e-5f)
-            assertEquals(1.20f, p.highlightWidthDp, 1e-5f)
+            assertEquals(118f, p.lightAngleDeg, 1e-5f)
+            assertEquals(1.0f, p.highlightIntensity, 1e-5f)
+            assertEquals(0.60f, p.highlightWidthDp, 1e-5f)
+            assertEquals(1.0f, p.shadowIntensity, 1e-5f)
+            assertEquals(0.45f, p.fresnelIntensity, 1e-5f)
+            assertEquals(0.18f, p.tintAlpha, 1e-5f)
+            assertEquals(1.60f, p.saturationBoost, 1e-5f)
             assertEquals(dark, p.darkGlass)
             assertEquals(mintTint, p.tintComposeColor())
             val (r, g, b) = p.tintRgb()
@@ -51,28 +56,29 @@ class LiquidGlassCalibrationTest {
             assertEquals(mintTint.green, g, 1e-4f)
             assertEquals(mintTint.blue, b, 1e-4f)
             assertEquals(GlassShapeKind.PILL, p.shapeKind)
+            assertEquals(GlassEdgeBleed.None, p.edgeBleed)
             assertEquals(p, p.sanitized())
         }
     }
 
     @Test
-    fun drawerDockAndPillPresetsKeepTightEdgeRefractionAndLowBlur() {
+    fun drawerAndKeyboardHaveSeamlessOpenEdgeOnlyBleed() {
         val tint = LiquidGlassPresets.themeTint(Color(0xFFE6F0EA), Color(0xFF1F6E58), dark = false)
-        for (p in listOf(
-            LiquidGlassPresets.drawerPanel(dark = false, tintColor = tint),
-            LiquidGlassPresets.drawerPanel(dark = true, tintColor = tint),
-            LiquidGlassPresets.keyboardDock(dark = false, tintColor = tint),
-            LiquidGlassPresets.keyboardDock(dark = true, tintColor = tint),
-            LiquidGlassPresets.floatingPill(dark = false, tintColor = tint),
-            LiquidGlassPresets.floatingPill(dark = true, tintColor = tint),
-        )) {
-            assertTrue("Blur must stay crystal-clear (<= 4.5dp): ${p.blurRadiusDp}", p.blurRadiusDp in 3.0f..4.5f)
-            assertTrue("Mirror axis must hug edge (<= 6dp): ${p.mirrorAxisDp}", p.mirrorAxisDp <= 6.0f)
-            assertTrue("Bevel width must stay narrow (<= 7dp): ${p.bevelWidthDp}", p.bevelWidthDp <= 7.0f)
-            assertFalse(p.showMirrorAxisOverlay)
-            assertEquals(tint, p.tintComposeColor())
-            assertEquals(p, p.sanitized())
-        }
+        val drawer = LiquidGlassPresets.drawerPanel(dark = true, tintColor = tint)
+        // Drawer bleeds left, top, bottom -> optical rim strictly on RIGHT edge only!
+        assertTrue(drawer.edgeBleed.leftDp >= 100f)
+        assertTrue(drawer.edgeBleed.topDp >= 100f)
+        assertTrue(drawer.edgeBleed.bottomDp >= 100f)
+        assertEquals(0f, drawer.edgeBleed.rightDp, 1e-5f)
+        assertEquals(drawer, drawer.sanitized())
+
+        val kbd = LiquidGlassPresets.keyboardDock(dark = true, tintColor = tint)
+        // Keyboard bleeds left, right, bottom -> optical rim strictly on TOP edge only!
+        assertTrue(kbd.edgeBleed.leftDp >= 100f)
+        assertTrue(kbd.edgeBleed.rightDp >= 100f)
+        assertTrue(kbd.edgeBleed.bottomDp >= 100f)
+        assertEquals(0f, kbd.edgeBleed.topDp, 1e-5f)
+        assertEquals(kbd, kbd.sanitized())
     }
 
     @Test
@@ -81,8 +87,8 @@ class LiquidGlassCalibrationTest {
             val top = LiquidGlassPresets.floatingTopBar(dark)
             val key = LiquidGlassPresets.keyboardKey(dark)
 
-            assertEquals(0.94f, key.highlightWidthDp, 1e-5f)
-            assertEquals(0.51f, key.highlightIntensity, 1e-5f)
+            assertEquals(0.60f, key.highlightWidthDp, 1e-5f)
+            assertEquals(0.65f, key.highlightIntensity, 1e-5f)
             assertEquals(14f, key.cornerRadiusDp, 1e-5f)
             assertEquals(GlassShapeKind.ROUNDED_CARD, key.shapeKind)
             assertEquals(dark, key.darkGlass)
@@ -160,11 +166,11 @@ class LiquidGlassCalibrationTest {
     }
 
     @Test
-    fun lightDirectionAt138DegreesIsUpperLeftUnitVector() {
+    fun lightDirectionAt118DegreesIsUpperLeftUnitVector() {
         val (lx, ly) = LiquidGlassPresets.floatingTopBar(dark = false).lightDirectionXY()
         assertEquals(1.0, hypot(lx.toDouble(), ly.toDouble()), 1e-4)
-        assertTrue("138° points left (lx < 0)", lx < -0.7f)
-        assertTrue("138° points up in screen space (ly < 0)", ly < -0.6f)
+        assertTrue("118° points left (lx < 0), was $lx", lx < -0.4f)
+        assertTrue("118° points up in screen space (ly < 0), was $ly", ly < -0.8f)
     }
 
     @Test

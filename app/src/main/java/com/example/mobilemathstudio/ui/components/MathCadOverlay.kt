@@ -89,6 +89,8 @@ fun MathCadWorksheetRibbon(
     var showVarsDialog by remember { mutableStateOf(false) }
 
     val shape = RoundedCornerShape(28.dp)
+    val blurDp = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassBlurDp.current
+    val mirrorStrength = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassMirrorStrength.current
     val pillTint = remember(scheme.surfaceContainerHigh, scheme.primary, dark) {
         com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.themeTint(
             scheme.surfaceContainerHigh,
@@ -96,8 +98,13 @@ fun MathCadWorksheetRibbon(
             dark,
         )
     }
-    val pillParams = remember(dark, pillTint) {
-        com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.floatingPill(dark, pillTint)
+    val pillParams = remember(dark, pillTint, blurDp, mirrorStrength) {
+        com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.floatingPill(
+            dark = dark,
+            tintColor = pillTint,
+            blurRadiusDp = blurDp,
+            mirrorStrength = mirrorStrength,
+        )
     }
 
     val ribbonRow: @Composable () -> Unit = {

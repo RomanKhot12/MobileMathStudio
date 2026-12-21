@@ -93,6 +93,10 @@ internal class LiquidGlassApi33Renderer {
         params: LiquidGlassParams,
         touchLocal: Offset?,
         touchActive: Float,
+        bleedLeftPx: Float = 0f,
+        bleedTopPx: Float = 0f,
+        bleedRightPx: Float = 0f,
+        bleedBottomPx: Float = 0f,
     ): ComposeRenderEffect? {
         val shader = blurredPassShader ?: return null
         if (!isAvailable || blurPx <= 0.5f) return null
@@ -110,6 +114,10 @@ internal class LiquidGlassApi33Renderer {
                 params = params,
                 touchLocal = touchLocal,
                 touchActive = touchActive,
+                bleedLeftPx = bleedLeftPx,
+                bleedTopPx = bleedTopPx,
+                bleedRightPx = bleedRightPx,
+                bleedBottomPx = bleedBottomPx,
             )
             val blurEffect = blurEffectFor(blurPx)
             val shaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "backdrop")
@@ -130,13 +138,21 @@ internal class LiquidGlassApi33Renderer {
         params: LiquidGlassParams,
         touchLocal: Offset?,
         touchActive: Float,
+        bleedLeftPx: Float,
+        bleedTopPx: Float,
+        bleedRightPx: Float,
+        bleedBottomPx: Float,
     ) {
         val (tr, tg, tb) = params.tintRgb()
         val tx = (touchLocal?.x ?: (widthPx * 0.5f)) - widthPx * 0.5f
         val ty = (touchLocal?.y ?: (heightPx * 0.5f)) - heightPx * 0.5f
 
-        shader.setFloatUniform("uOrigin", padPx, padPx)
-        shader.setFloatUniform("uSize", widthPx, heightPx)
+        shader.setFloatUniform("uOrigin", padPx - bleedLeftPx, padPx - bleedTopPx)
+        shader.setFloatUniform(
+            "uSize",
+            widthPx + bleedLeftPx + bleedRightPx,
+            heightPx + bleedTopPx + bleedBottomPx,
+        )
         shader.setFloatUniform(
             "uBackdropBounds",
             backdropBounds[0], backdropBounds[1], backdropBounds[2], backdropBounds[3],
@@ -173,6 +189,10 @@ internal class LiquidGlassApi33Renderer {
         params: LiquidGlassParams,
         touchLocal: Offset?,
         touchActive: Float,
+        bleedLeftPx: Float = 0f,
+        bleedTopPx: Float = 0f,
+        bleedRightPx: Float = 0f,
+        bleedBottomPx: Float = 0f,
     ): ComposeRenderEffect? {
         val shader = sharpAndLightingShader ?: return null
         if (!isAvailable) return null
@@ -182,8 +202,12 @@ internal class LiquidGlassApi33Renderer {
             val tx = (touchLocal?.x ?: (widthPx * 0.5f)) - widthPx * 0.5f
             val ty = (touchLocal?.y ?: (heightPx * 0.5f)) - heightPx * 0.5f
 
-            shader.setFloatUniform("uOrigin", 0f, 0f)
-            shader.setFloatUniform("uSize", widthPx, heightPx)
+            shader.setFloatUniform("uOrigin", -bleedLeftPx, -bleedTopPx)
+            shader.setFloatUniform(
+                "uSize",
+                widthPx + bleedLeftPx + bleedRightPx,
+                heightPx + bleedTopPx + bleedBottomPx,
+            )
             shader.setFloatUniform(
                 "uBackdropBounds",
                 backdropBounds[0], backdropBounds[1], backdropBounds[2], backdropBounds[3],

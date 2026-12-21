@@ -247,6 +247,8 @@ fun MathCadApp() {
         decimalPlaces = settings.decimalPlaces,
         language = settings.language,
         liquidGlassEnabled = settings.liquidGlassEnabled,
+        liquidGlassBlurDp = settings.liquidGlassBlurDp,
+        liquidGlassMirrorStrength = settings.liquidGlassMirrorStrength,
         pixelPalette = settings.pixelPalette,
     ) {
         val canvasBg = androidx.compose.material3.MaterialTheme.colorScheme.surface
@@ -277,6 +279,7 @@ fun MathCadApp() {
                 ModalDrawerSheet(
                     drawerContainerColor = Color.Transparent,
                     drawerContentColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+                    windowInsets = androidx.compose.foundation.layout.WindowInsets(0),
                 ) {
                     SettingsPanel(
                         settings = settings,

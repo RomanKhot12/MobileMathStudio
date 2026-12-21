@@ -230,11 +230,18 @@ fun MathKeyboard(
         }
     }
 
+    val blurDp = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassBlurDp.current
+    val mirrorStrength = com.example.mobilemathstudio.ui.theme.LocalLiquidGlassMirrorStrength.current
     val dockTint = remember(scheme.surfaceContainerLow, scheme.primary, dark) {
         LiquidGlassPresets.themeTint(scheme.surfaceContainerLow, scheme.primary, dark)
     }
-    val dockGlassParams = remember(dark, dockTint) {
-        LiquidGlassPresets.keyboardDock(dark = dark, tintColor = dockTint)
+    val dockGlassParams = remember(dark, dockTint, blurDp, mirrorStrength) {
+        LiquidGlassPresets.keyboardDock(
+            dark = dark,
+            tintColor = dockTint,
+            blurRadiusDp = blurDp,
+            mirrorStrength = mirrorStrength,
+        )
     }
     val dockShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
@@ -370,18 +377,17 @@ fun MathKeyboard(
         }
 
         // Unified M3 Expressive keyboard surface:
-        // - Liquid Glass ON: ONE single LiquidGlassSurface panel with rounded top corners
-        //   wrapping lightweight M3 Expressive keys (zero per-key shaders → locked 60 FPS!).
+        // - Liquid Glass ON: ONE single edge-to-edge LiquidGlassSurface panel bleeding off
+        //   left/right/bottom screen edges so the optical rim renders strictly along the TOP edge
+        //   (zero per-key shaders → locked 60 FPS!).
         // - Liquid Glass OFF: clean flat tonal M3 Expressive surfaceContainerLow dock.
         if (glassEnabled && backdropState != null) {
             LiquidGlassSurface(
                 backdropState = backdropState,
                 params = dockGlassParams,
+                overrideClipShape = dockShape,
                 drawOuterShadow = false,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp)
-                    .clip(dockShape),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 keyboardBody()
             }

@@ -14,6 +14,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
@@ -42,6 +43,13 @@ val LocalAccentColor = staticCompositionLocalOf { WindowsAccentBlue }
 val LocalAnimationsEnabled = staticCompositionLocalOf { true }
 val LocalIsDarkTheme = staticCompositionLocalOf { true }
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
+/** Dynamic (non-static) locals so dragging Blur/Mirror sliders recomposes ONLY glass surfaces, never the canvas! */
+val LocalLiquidGlassBlurDp = compositionLocalOf {
+    com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_BLUR_RADIUS_DP
+}
+val LocalLiquidGlassMirrorStrength = compositionLocalOf {
+    com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_MIRROR_STRENGTH
+}
 /** Shared live canvas backdrop for any floating M3 Expressive Liquid Glass surface (top bar, drawer, dock, pills). */
 val LocalLiquidGlassBackdrop = staticCompositionLocalOf<com.example.mobilemathstudio.ui.glass.LiquidGlassBackdropState?> { null }
 /** Unified design system is Material 3 Expressive (`GooglePixel`) everywhere since v0.1.12. */
@@ -110,6 +118,8 @@ fun MathCadTheme(
     decimalPlaces: Int = DecimalDisplay.DEFAULT_PLACES,
     language: AppLanguage = AppLanguage.System,
     liquidGlassEnabled: Boolean = true,
+    liquidGlassBlurDp: Float = com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_BLUR_RADIUS_DP,
+    liquidGlassMirrorStrength: Float = com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_MIRROR_STRENGTH,
     @Suppress("UNUSED_PARAMETER") designStyle: DesignStyle = DesignStyle.GooglePixel,
     pixelPalette: PixelPalette = PixelPalette.System,
     content: @Composable () -> Unit,
@@ -123,6 +133,8 @@ fun MathCadTheme(
         decimalPlaces = decimalPlaces,
         language = language,
         liquidGlassEnabled = liquidGlassEnabled,
+        liquidGlassBlurDp = liquidGlassBlurDp,
+        liquidGlassMirrorStrength = liquidGlassMirrorStrength,
         pixelPalette = pixelPalette,
         content = content,
     )
@@ -150,6 +162,8 @@ private fun PixelTheme(
     decimalPlaces: Int,
     language: AppLanguage,
     liquidGlassEnabled: Boolean,
+    liquidGlassBlurDp: Float,
+    liquidGlassMirrorStrength: Float,
     pixelPalette: PixelPalette,
     content: @Composable () -> Unit,
 ) {
@@ -182,6 +196,8 @@ private fun PixelTheme(
         LocalDecimalPlaces provides DecimalDisplay.clamp(decimalPlaces),
         LocalGlassQuality provides effectiveGlassQuality,
         LocalLiquidGlassEnabled provides liquidGlassEnabled,
+        LocalLiquidGlassBlurDp provides liquidGlassBlurDp,
+        LocalLiquidGlassMirrorStrength provides liquidGlassMirrorStrength,
         LocalDesignStyle provides DesignStyle.GooglePixel,
         LocalIsDarkTheme provides darkTheme,
     ) {

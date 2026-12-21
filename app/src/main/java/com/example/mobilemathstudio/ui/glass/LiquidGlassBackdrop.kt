@@ -62,6 +62,10 @@ class LiquidGlassBackdropState(
 
     internal var manualInvalidationTick by mutableLongStateOf(0L)
 
+    /** Monotonic counter bumped only when the workspace `backdropLayer` is re-recorded. */
+    var backdropVersion: Long = 0L
+        private set
+
     fun invalidate() {
         manualInvalidationTick++
     }
@@ -122,6 +126,7 @@ class LiquidGlassBackdropState(
                 drawRect(color = opaqueGroundColor)
                 scope.drawContent()
             }
+            backdropVersion++
             drawLayer(backdropLayer)
         }
     }

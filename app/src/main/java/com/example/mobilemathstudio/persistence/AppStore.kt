@@ -167,6 +167,8 @@ class AppStore(context: Context) {
             .put("answerLayout", s.answerLayout.name)
             .put("decimalPlaces", s.decimalPlaces)
             .put("liquidGlassEnabled", s.liquidGlassEnabled)
+            .put("liquidGlassBlurDp", s.liquidGlassBlurDp.toDouble())
+            .put("liquidGlassMirrorStrength", s.liquidGlassMirrorStrength.toDouble())
             .put("designStyle", s.designStyle.name)
             .put("pixelPalette", s.pixelPalette.name)
             .put("numberDomain", s.numberDomain.name)
@@ -201,6 +203,17 @@ class AppStore(context: Context) {
                     o.optInt("decimalPlaces", DecimalDisplay.DEFAULT_PLACES),
                 ),
                 liquidGlassEnabled = o.optBoolean("liquidGlassEnabled", true),
+                liquidGlassBlurDp = o.optDouble(
+                    "liquidGlassBlurDp",
+                    com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_BLUR_RADIUS_DP.toDouble(),
+                ).toFloat().coerceIn(
+                    com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.MIN_BLUR_RADIUS_DP,
+                    com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.MAX_BLUR_RADIUS_DP,
+                ),
+                liquidGlassMirrorStrength = o.optDouble(
+                    "liquidGlassMirrorStrength",
+                    com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_MIRROR_STRENGTH.toDouble(),
+                ).toFloat().coerceIn(0f, 1f),
                 designStyle = DesignStyle.GooglePixel,
                 pixelPalette = runCatching {
                     PixelPalette.valueOf(o.optString("pixelPalette", PixelPalette.System.name))

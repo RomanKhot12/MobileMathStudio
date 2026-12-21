@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -75,6 +76,17 @@ private class CachedSurfaceEffects {
     var sharpPassEffect: ComposeRenderEffect? = null
     var api31BlurPx: Float = -1f
     var api31BlurEffect: ComposeRenderEffect? = null
+    var lastBlurBackdropVersion: Long = -1L
+    var lastBlurOx: Int = Int.MIN_VALUE
+    var lastBlurOy: Int = Int.MIN_VALUE
+    var lastBlurW: Int = -1
+    var lastBlurH: Int = -1
+    var lastSharpBackdropVersion: Long = -1L
+    var lastSharpOx: Int = Int.MIN_VALUE
+    var lastSharpOy: Int = Int.MIN_VALUE
+    var lastSharpW: Int = -1
+    var lastSharpH: Int = -1
+    var lastSharpReadBackdrop: Boolean = false
     val reusableBounds: FloatArray = FloatArray(4)
 
     fun matches(
@@ -148,6 +160,7 @@ fun LiquidGlassSurface(
     modifier: Modifier = Modifier,
     overrideShape: GlassShapeKind? = null,
     overrideCornerRadiusDp: Float? = null,
+    overrideClipShape: androidx.compose.ui.graphics.Shape? = null,
     drawOuterShadow: Boolean = true,
     originYOffsetPxProvider: () -> Float = { 0f },
     glassTintOverlay: (DrawScope.() -> Unit)? = null,
@@ -159,7 +172,7 @@ fun LiquidGlassSurface(
     val activeShapeKind = overrideShape ?: cleanParams.shapeKind
     val activeCornerDp = overrideCornerRadiusDp ?: cleanParams.cornerRadiusDp
     val isEllipse = activeShapeKind == GlassShapeKind.OVAL || activeShapeKind == GlassShapeKind.CIRCLE
-    val clipShape = remember(activeShapeKind, activeCornerDp) {
+    val clipShape = overrideClipShape ?: remember(activeShapeKind, activeCornerDp) {
         glassClipShape(activeShapeKind, activeCornerDp)
     }
 
@@ -275,14 +288,26 @@ fun LiquidGlassSurface(
                     val rootH = rootSize.height.toFloat()
                     val hasBlurPass = blurPx > 0.5f
 
-                    val pad = if (hasBlurPass) ceil(blurPx * 1.5f).toInt().coerceIn(4, 96) else 0
-                    val padF = pad.toFloat()
-                    val paddedW = wInt + pad * 2
-                    val paddedH = hInt + pad * 2
+                    val bleedL = cleanParams.edgeBleed.leftDp * density
+                    val bleedT = cleanParams.edgeBleed.topDp * density
+                    val bleedR = cleanParams.edgeBleed.rightDp * density
+                    val bleedB = cleanParams.edgeBleed.bottomDp * density
+
+                    // Downsample Pass 1 (blur + refraction + mirror) to 0.5× resolution for 4× lower
+                    // Mali-G57 fragment bandwidth while keeping razor-sharp full-res Pass 2 rim lighting.
+                    val blurScale = 0.5f
+                    val blurPxScaled = blurPx * blurScale
+                    val padHalf = if (hasBlurPass) ceil(blurPxScaled * 1.5f).toInt().coerceIn(3, 48) else 0
+                    val padHalfF = padHalf.toFloat()
+                    val wHalf = (w * blurScale).coerceAtLeast(1f)
+                    val hHalf = (h * blurScale).coerceAtLeast(1f)
+                    val paddedHalfW = ceil(wHalf).toInt().coerceAtLeast(1) + padHalf * 2
+                    val paddedHalfH = ceil(hHalf).toInt().coerceAtLeast(1) + padHalf * 2
                     val cornerBits = cornerPx.toBits()
                     val densityBits = density.toBits()
 
                     // Rebuild RenderEffects & write uniforms ONLY when geometry, origin, or params change.
+                    // Never re-compiles RuntimeShader — only updates uniforms on the cached shader!
                     if (!effectCache.matches(
                             wInt, hInt, oxInt, oyInt,
                             rootSize.width, rootSize.height,
@@ -293,27 +318,31 @@ fun LiquidGlassSurface(
                         effectCache.blurPassEffect = if (hasBlurPass) {
                             fillClampedBackdropBounds(
                                 out = boundsBuf,
-                                originX = ox,
-                                originY = oy,
-                                padPx = padF,
-                                layerW = paddedW.toFloat(),
-                                layerH = paddedH.toFloat(),
-                                rootW = rootW,
-                                rootH = rootH,
+                                originX = ox * blurScale,
+                                originY = oy * blurScale,
+                                padPx = padHalfF,
+                                layerW = paddedHalfW.toFloat(),
+                                layerH = paddedHalfH.toFloat(),
+                                rootW = rootW * blurScale,
+                                rootH = rootH * blurScale,
                             )
                             api33Renderer.createBlurredPassEffect(
-                                blurPx = blurPx,
-                                padPx = padF,
-                                widthPx = w,
-                                heightPx = h,
+                                blurPx = blurPxScaled.coerceAtLeast(0.55f),
+                                padPx = padHalfF,
+                                widthPx = wHalf,
+                                heightPx = hHalf,
                                 backdropBounds = boundsBuf,
-                                cornerRadiusPx = cornerPx,
+                                cornerRadiusPx = cornerPx * blurScale,
                                 isEllipse = isEllipse,
-                                bevelWidthPx = bevelWidthPx,
-                                mirrorAxisPx = mirrorAxisPx,
+                                bevelWidthPx = bevelWidthPx * blurScale,
+                                mirrorAxisPx = mirrorAxisPx * blurScale,
                                 params = cleanParams,
                                 touchLocal = null,
                                 touchActive = 0f,
+                                bleedLeftPx = bleedL * blurScale,
+                                bleedTopPx = bleedT * blurScale,
+                                bleedRightPx = bleedR * blurScale,
+                                bleedBottomPx = bleedB * blurScale,
                             )
                         } else {
                             null
@@ -342,6 +371,10 @@ fun LiquidGlassSurface(
                             params = cleanParams,
                             touchLocal = null,
                             touchActive = 0f,
+                            bleedLeftPx = bleedL,
+                            bleedTopPx = bleedT,
+                            bleedRightPx = bleedR,
+                            bleedBottomPx = bleedB,
                         )
                         effectCache.mark(
                             wInt, hInt, oxInt, oyInt,
@@ -350,34 +383,81 @@ fun LiquidGlassSurface(
                         )
                     }
 
-                    // === PASS 1: Cropped hardware blur + refraction + mirror ===
+                    val bgVer = backdropState.backdropVersion
+
+                    // === PASS 1: 0.5× downsampled hardware blur + refraction + mirror ===
+                    // Skipped completely when Blur == 0.0 dp (`hasBlurPass == false`)!
                     val blurEffect = effectCache.blurPassEffect
                     if (hasBlurPass && blurEffect != null) {
-                        blurPassLayer.record(size = IntSize(paddedW, paddedH)) {
-                            drawRect(color = backdropState.opaqueGroundColor)
-                            translate(left = -(ox - padF), top = -(oy - padF)) {
-                                drawLayer(backdropState.backdropLayer)
+                        val needsBlurRecord = effectCache.lastBlurBackdropVersion != bgVer ||
+                            effectCache.lastBlurOx != oxInt ||
+                            effectCache.lastBlurOy != oyInt ||
+                            effectCache.lastBlurW != paddedHalfW ||
+                            effectCache.lastBlurH != paddedHalfH
+                        if (needsBlurRecord) {
+                            blurPassLayer.record(size = IntSize(paddedHalfW, paddedHalfH)) {
+                                drawRect(color = backdropState.opaqueGroundColor)
+                                scale(scaleX = blurScale, scaleY = blurScale, pivot = Offset.Zero) {
+                                    translate(left = -(ox - padHalfF / blurScale), top = -(oy - padHalfF / blurScale)) {
+                                        drawLayer(backdropState.backdropLayer)
+                                    }
+                                }
                             }
+                            effectCache.lastBlurBackdropVersion = bgVer
+                            effectCache.lastBlurOx = oxInt
+                            effectCache.lastBlurOy = oyInt
+                            effectCache.lastBlurW = paddedHalfW
+                            effectCache.lastBlurH = paddedHalfH
                         }
                         if (blurPassLayer.renderEffect !== blurEffect) {
                             blurPassLayer.renderEffect = blurEffect
                         }
-                        translate(left = -padF, top = -padF) {
-                            drawLayer(blurPassLayer)
+                        val invScale = 1f / blurScale
+                        scale(scaleX = invScale, scaleY = invScale, pivot = Offset.Zero) {
+                            translate(left = -padHalfF, top = -padHalfF) {
+                                drawLayer(blurPassLayer)
+                            }
                         }
                     }
 
                     // Smoky tint film placed between Pass 1 and Pass 2 so specular rim & Fresnel stay luminous.
                     glassTintOverlay?.invoke(this)
 
-                    // === PASS 2: Crisp optical rim, mirror fold, directional highlight, shadow & Fresnel ===
+                    // === PASS 2: Crisp optical rim, directional highlight, shadow & Fresnel ===
+                    // When Blur > 0 and Edge Clarity == 0%, Pass 2 is pure SDF lighting with ZERO
+                    // backdrop reads — record a lightweight empty buffer once per size!
                     val sharpEffect = effectCache.sharpPassEffect
                     if (sharpEffect != null) {
-                        sharpPassLayer.record(size = IntSize(wInt, hInt)) {
-                            drawRect(color = backdropState.opaqueGroundColor)
-                            translate(left = -ox, top = -oy) {
-                                drawLayer(backdropState.backdropLayer)
+                        val sharpReadsBackdrop = !hasBlurPass || cleanParams.rimCrispness > 0.001f
+                        val needsSharpRecord = if (sharpReadsBackdrop) {
+                            effectCache.lastSharpReadBackdrop != true ||
+                                effectCache.lastSharpBackdropVersion != bgVer ||
+                                effectCache.lastSharpOx != oxInt ||
+                                effectCache.lastSharpOy != oyInt ||
+                                effectCache.lastSharpW != wInt ||
+                                effectCache.lastSharpH != hInt
+                        } else {
+                            effectCache.lastSharpReadBackdrop != false ||
+                                effectCache.lastSharpW != wInt ||
+                                effectCache.lastSharpH != hInt
+                        }
+                        if (needsSharpRecord) {
+                            sharpPassLayer.record(size = IntSize(wInt, hInt)) {
+                                if (sharpReadsBackdrop) {
+                                    drawRect(color = backdropState.opaqueGroundColor)
+                                    translate(left = -ox, top = -oy) {
+                                        drawLayer(backdropState.backdropLayer)
+                                    }
+                                } else {
+                                    drawRect(color = androidx.compose.ui.graphics.Color.Transparent)
+                                }
                             }
+                            effectCache.lastSharpBackdropVersion = bgVer
+                            effectCache.lastSharpOx = oxInt
+                            effectCache.lastSharpOy = oyInt
+                            effectCache.lastSharpW = wInt
+                            effectCache.lastSharpH = hInt
+                            effectCache.lastSharpReadBackdrop = sharpReadsBackdrop
                         }
                         if (sharpPassLayer.renderEffect !== sharpEffect) {
                             sharpPassLayer.renderEffect = sharpEffect
@@ -392,26 +472,47 @@ fun LiquidGlassSurface(
                     // === TIER 2 FALLBACK (Balanced / API 31–32): Cropped GPU blur + Canvas rim ===
                     val ox = liveOrigin!!.x
                     val oy = liveOrigin.y
-                    val pad = if (blurPx > 0.5f) ceil(blurPx * 1.4f).toInt().coerceIn(4, 72) else 0
-                    val padF = pad.toFloat()
-                    val paddedW = wInt + pad * 2
-                    val paddedH = hInt + pad * 2
+                    val hasFallbackBlur = blurPx > 0.5f
+                    if (hasFallbackBlur) {
+                        val pad = ceil(blurPx * 1.4f).toInt().coerceIn(4, 72)
+                        val padF = pad.toFloat()
+                        val paddedW = wInt + pad * 2
+                        val paddedH = hInt + pad * 2
 
-                    if (abs(effectCache.api31BlurPx - blurPx) > 0.25f) {
-                        effectCache.api31BlurEffect = LiquidGlassApi31Fallback.createBlurOnlyEffect(blurPx)
-                        effectCache.api31BlurPx = blurPx
-                    }
-                    blurPassLayer.record(size = IntSize(paddedW, paddedH)) {
+                        if (abs(effectCache.api31BlurPx - blurPx) > 0.25f) {
+                            effectCache.api31BlurEffect = LiquidGlassApi31Fallback.createBlurOnlyEffect(blurPx)
+                            effectCache.api31BlurPx = blurPx
+                        }
+                        val bgVer = backdropState.backdropVersion
+                        if (effectCache.lastBlurBackdropVersion != bgVer ||
+                            effectCache.lastBlurOx != ox.roundToInt() ||
+                            effectCache.lastBlurOy != oy.roundToInt() ||
+                            effectCache.lastBlurW != paddedW ||
+                            effectCache.lastBlurH != paddedH
+                        ) {
+                            blurPassLayer.record(size = IntSize(paddedW, paddedH)) {
+                                drawRect(color = backdropState.opaqueGroundColor)
+                                translate(left = -(ox - padF), top = -(oy - padF)) {
+                                    drawLayer(backdropState.backdropLayer)
+                                }
+                            }
+                            effectCache.lastBlurBackdropVersion = bgVer
+                            effectCache.lastBlurOx = ox.roundToInt()
+                            effectCache.lastBlurOy = oy.roundToInt()
+                            effectCache.lastBlurW = paddedW
+                            effectCache.lastBlurH = paddedH
+                        }
+                        if (blurPassLayer.renderEffect !== effectCache.api31BlurEffect) {
+                            blurPassLayer.renderEffect = effectCache.api31BlurEffect
+                        }
+                        translate(left = -padF, top = -padF) {
+                            drawLayer(blurPassLayer)
+                        }
+                    } else {
                         drawRect(color = backdropState.opaqueGroundColor)
-                        translate(left = -(ox - padF), top = -(oy - padF)) {
+                        translate(left = -ox, top = -oy) {
                             drawLayer(backdropState.backdropLayer)
                         }
-                    }
-                    if (blurPassLayer.renderEffect !== effectCache.api31BlurEffect) {
-                        blurPassLayer.renderEffect = effectCache.api31BlurEffect
-                    }
-                    translate(left = -padF, top = -padF) {
-                        drawLayer(blurPassLayer)
                     }
                     glassTintOverlay?.invoke(this)
                     drawGracefulFallbackOverlay(

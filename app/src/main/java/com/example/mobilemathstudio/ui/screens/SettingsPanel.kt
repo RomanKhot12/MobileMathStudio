@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -27,11 +29,14 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -124,10 +129,17 @@ fun SettingsPanel(
             dark = dark,
         )
     }
-    val drawerGlassParams = remember(dark, drawerTint) {
+    val drawerGlassParams = remember(
+        dark,
+        drawerTint,
+        settings.liquidGlassBlurDp,
+        settings.liquidGlassMirrorStrength,
+    ) {
         com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.drawerPanel(
             dark = dark,
             tintColor = drawerTint,
+            blurRadiusDp = settings.liquidGlassBlurDp,
+            mirrorStrength = settings.liquidGlassMirrorStrength,
         )
     }
 
@@ -136,8 +148,10 @@ fun SettingsPanel(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(320.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 28.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
@@ -163,6 +177,37 @@ fun SettingsPanel(
                 muted = muted,
                 onToggle = { onSettingsChange(settings.copy(liquidGlassEnabled = it)) },
             )
+            AnimatedVisibility(
+                visible = settings.liquidGlassEnabled,
+                enter = expandVertically(animationSpec = PixelMotion.spatial(animations)) +
+                    fadeIn(animationSpec = PixelMotion.effects(animations)),
+                exit = shrinkVertically(animationSpec = PixelMotion.fastSpatial(animations)) +
+                    fadeOut(animationSpec = PixelMotion.effects(animations)),
+            ) {
+                LiquidGlassSlidersCard(
+                    blurDp = settings.liquidGlassBlurDp,
+                    mirrorStrength = settings.liquidGlassMirrorStrength,
+                    dark = dark,
+                    primary = primary,
+                    muted = muted,
+                    onBlurChange = { value ->
+                        val stepped = kotlin.math.round(value * 10f) / 10f
+                        onSettingsChange(settings.copy(liquidGlassBlurDp = stepped))
+                    },
+                    onMirrorChange = { value ->
+                        val stepped = kotlin.math.round(value * 100f) / 100f
+                        onSettingsChange(settings.copy(liquidGlassMirrorStrength = stepped))
+                    },
+                    onReset = {
+                        onSettingsChange(
+                            settings.copy(
+                                liquidGlassBlurDp = com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_BLUR_RADIUS_DP,
+                                liquidGlassMirrorStrength = com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_MIRROR_STRENGTH,
+                            ),
+                        )
+                    },
+                )
+            }
             Text(stringResource(R.string.settings_pixel_palette), style = MaterialTheme.typography.labelLarge, color = secondary)
             PaletteChips(
                 selected = settings.pixelPalette,
@@ -329,30 +374,133 @@ fun SettingsPanel(
         }
     }
 
+    val drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp)
     if (glassEnabled && backdropState != null) {
-        Box(
-            modifier = rootModifier
-                .fillMaxHeight()
-                .padding(vertical = 10.dp, horizontal = 8.dp),
+        // Edge-to-edge seamless glass sheet: bleeds past left, top & bottom screen edges;
+        // optical bevel, refraction, dispersion & mirror render strictly on the RIGHT edge.
+        com.example.mobilemathstudio.ui.glass.LiquidGlassSurface(
+            backdropState = backdropState,
+            params = drawerGlassParams,
+            overrideClipShape = drawerShape,
+            drawOuterShadow = true,
+            modifier = rootModifier.fillMaxHeight(),
         ) {
-            com.example.mobilemathstudio.ui.glass.LiquidGlassSurface(
-                backdropState = backdropState,
-                params = drawerGlassParams,
-                drawOuterShadow = true,
-                modifier = Modifier.fillMaxHeight(),
-            ) {
-                panelBody()
-            }
+            panelBody()
         }
     } else {
         Box(
             modifier = rootModifier
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp))
+                .clip(drawerShape)
                 .background(surface),
         ) {
             panelBody()
         }
+    }
+}
+
+@Composable
+private fun LiquidGlassSlidersCard(
+    blurDp: Float,
+    mirrorStrength: Float,
+    dark: Boolean,
+    primary: Color,
+    muted: Color,
+    onBlurChange: (Float) -> Unit,
+    onMirrorChange: (Float) -> Unit,
+    onReset: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val rowShape = RoundedCornerShape(20.dp)
+    val bg = scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.54f else 0.66f)
+    val borderColor = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
+    val isDefault = kotlin.math.abs(
+        blurDp - com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_BLUR_RADIUS_DP,
+    ) < 0.05f && kotlin.math.abs(
+        mirrorStrength - com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.DEFAULT_MIRROR_STRENGTH,
+    ) < 0.005f
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(bg)
+            .border(0.7.dp, borderColor, rowShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_glass_tuning),
+                style = MaterialTheme.typography.labelLarge,
+                color = primary,
+            )
+            IconButton(
+                onClick = onReset,
+                enabled = !isDefault,
+                modifier = Modifier.size(30.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = stringResource(R.string.settings_glass_reset),
+                    tint = if (isDefault) muted.copy(alpha = 0.45f) else scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        // 1. Blur radius (0.0 dp – 12.0 dp, default 2.0 dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_glass_blur),
+                style = MaterialTheme.typography.bodySmall,
+                color = primary,
+            )
+            Text(
+                text = "%.1f dp".format(blurDp),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.primary,
+            )
+        }
+        Slider(
+            value = blurDp,
+            onValueChange = onBlurChange,
+            valueRange = com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.MIN_BLUR_RADIUS_DP..
+                com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.MAX_BLUR_RADIUS_DP,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        // 2. Mirror reflection strength (0% – 100%, default 77%)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_glass_mirror),
+                style = MaterialTheme.typography.bodySmall,
+                color = primary,
+            )
+            Text(
+                text = "${kotlin.math.round(mirrorStrength * 100f).toInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.primary,
+            )
+        }
+        Slider(
+            value = mirrorStrength,
+            onValueChange = onMirrorChange,
+            valueRange = 0f..1f,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

@@ -224,6 +224,28 @@ object MathEditor {
             is MathNode.Text -> {
                 val left = current.value.take(doc.caret.offset)
                 val right = current.value.drop(doc.caret.offset)
+                if (left.isEmpty()) {
+                    // Caret sits at offset 0 of a Text right after a completed group/template
+                    // (e.g. `Parens(...)`, `Fraction`, `Root`, `Subscript`) inside a Row:
+                    // attach the exponent directly to that preceding node with no empty base hole.
+                    val parentPath = path.dropLast(1)
+                    val parent = resolve(doc.root, parentPath)?.second
+                    val idx = path.lastOrNull()
+                    if (parent is MathNode.Row && idx != null && idx > 0) {
+                        val prev = parent.children.getOrNull(idx - 1)
+                        val canWrapPrev = prev != null && prev !is MathNode.Hole &&
+                            (prev !is MathNode.Text || splitTrailingAtom(prev.value).second.isNotEmpty())
+                        if (canWrapPrev) {
+                            val kids = parent.children.toMutableList()
+                            kids[idx - 1] = MathNode.Power(prev!!, exp)
+                            val newRoot = replaceAt(doc.root, parentPath, MathNode.Row(kids)) as MathNode.Row
+                            return doc.copy(
+                                root = newRoot,
+                                caret = MathCaret(parentPath + (idx - 1) + 1, token.length),
+                            )
+                        }
+                    }
+                }
                 val (prefix, atom) = splitTrailingAtom(left)
                 val base: MathNode = if (atom.isEmpty()) MathNode.Hole() else MathNode.Text(atom)
                 splicePower(doc, path, prefix, base, exp, right)
@@ -1037,6 +1059,39 @@ object MathEditor {
             if (left.endsWith(symbol)) return left.dropLast(symbol.length) to symbol
         }
         val last = left.last()
+        // Completed parenthesized group `(...)` or function call `sin(x)` before exponent:
+        // `(2 + 7)` + long-press `2` → `(2 + 7)²` without inserting an empty base slot.
+        if (last == ')' || last == ']') {
+            val openChar = if (last == ')') '(' else '['
+            var depth = 0
+            var openIdx = -1
+            for (i in left.lastIndex downTo 0) {
+                when (left[i]) {
+                    last -> depth++
+                    openChar -> {
+                        depth--
+                        if (depth == 0) {
+                            openIdx = i
+                            break
+                        }
+                    }
+                }
+            }
+            if (openIdx >= 0) {
+                var start = openIdx
+                if (openChar == '(') {
+                    // Include immediately preceding function identifier (e.g. `sin(x)`, `ln(2x)`).
+                    var fnStart = openIdx
+                    while (fnStart > 0 && left[fnStart - 1].isLetter()) fnStart--
+                    if (fnStart < openIdx) {
+                        val candidate = left.substring(fnStart, openIdx).lowercase()
+                        if (candidate in LINEAR_FN_BASES) start = fnStart
+                    }
+                }
+                return left.take(start) to left.drop(start)
+            }
+            return left to ""
+        }
         if (last.isDigit()) {
             var i = left.lastIndex
             while (i >= 0 && left[i].isDigit()) i--

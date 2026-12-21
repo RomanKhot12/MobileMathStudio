@@ -326,6 +326,8 @@ fun PixelExpressiveMenuPill(
         alpha = p.coerceIn(0f, 1f)
     }
     if (glassEnabled && backdropState != null) {
+        val blurDp = LocalLiquidGlassBlurDp.current
+        val mirrorStrength = LocalLiquidGlassMirrorStrength.current
         val tint = remember(scheme.surfaceContainerHighest, scheme.primary, dark) {
             com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.themeTint(
                 scheme.surfaceContainerHighest,
@@ -333,8 +335,13 @@ fun PixelExpressiveMenuPill(
                 dark,
             )
         }
-        val params = remember(dark, tint) {
-            com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.floatingPill(dark, tint)
+        val params = remember(dark, tint, blurDp, mirrorStrength) {
+            com.example.mobilemathstudio.ui.glass.LiquidGlassPresets.floatingPill(
+                dark = dark,
+                tintColor = tint,
+                blurRadiusDp = blurDp,
+                mirrorStrength = mirrorStrength,
+            )
         }
         com.example.mobilemathstudio.ui.glass.LiquidGlassSurface(
             backdropState = backdropState,
