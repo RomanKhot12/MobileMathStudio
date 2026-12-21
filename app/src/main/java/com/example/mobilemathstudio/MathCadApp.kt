@@ -48,6 +48,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.mobilemathstudio.math.CasWorker
+import com.example.mobilemathstudio.ocr.InstallProgress
+import com.example.mobilemathstudio.ocr.OcrEngine
+import com.example.mobilemathstudio.ocr.OcrModelManager
+import com.example.mobilemathstudio.ocr.OcrResult
 import com.example.mobilemathstudio.performance.GlassQuality
 import com.example.mobilemathstudio.performance.rememberPerformanceMonitor
 import com.example.mobilemathstudio.performance.rememberPerformanceSnapshot
@@ -64,6 +68,10 @@ import com.example.mobilemathstudio.ui.glass.liquidGlassBackdropSource
 import com.example.mobilemathstudio.ui.glass.rememberLiquidGlassBackdropState
 import com.example.mobilemathstudio.ui.keyboard.KeyAction
 import com.example.mobilemathstudio.ui.keyboard.MathKeyboard
+import com.example.mobilemathstudio.ui.ocr.FormulaCropScreen
+import com.example.mobilemathstudio.ui.ocr.FormulaOcrResultScreen
+import com.example.mobilemathstudio.ui.ocr.OcrInstallDialog
+import com.example.mobilemathstudio.ui.ocr.decodeOcrBitmap
 import com.example.mobilemathstudio.ui.onboarding.OnboardingOverlay
 import com.example.mobilemathstudio.ui.screens.CanvasItem
 import com.example.mobilemathstudio.ui.screens.CanvasManagerContent
@@ -77,8 +85,10 @@ import com.example.mobilemathstudio.ui.theme.WinDanger
 import com.example.mobilemathstudio.ui.theme.WinLightCanvas
 import com.example.mobilemathstudio.ui.theme.WinLightDanger
 import com.example.mobilemathstudio.ui.theme.WinLightTextPrimary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +113,18 @@ fun MathCadApp() {
     var activeCanvasId by remember { mutableStateOf(initial.activeCanvasId) }
     var showCanvasSheet by remember { mutableStateOf(false) }
     var showLatexImport by remember { mutableStateOf(false) }
+    val ocrManager = remember { OcrModelManager(context) }
+    var ocrEngine by remember { mutableStateOf<OcrEngine?>(null) }
+    var ocrInstalled by remember { mutableStateOf(ocrManager.isInstalled()) }
+    var ocrSizeLabel by remember { mutableStateOf(formatOcrSize(ocrManager.unpackedBytes())) }
+    var showOcrInstall by remember { mutableStateOf(false) }
+    var ocrInstallBusy by remember { mutableStateOf(false) }
+    var ocrInstallProgress by remember { mutableStateOf<InstallProgress?>(null) }
+    var ocrInstallError by remember { mutableStateOf<String?>(null) }
+    var ocrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var ocrRecognizing by remember { mutableStateOf(false) }
+    var ocrCropError by remember { mutableStateOf<String?>(null) }
+    var ocrResult by remember { mutableStateOf<OcrResult?>(null) }
     var showNewNoteDialog by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -159,6 +181,81 @@ fun MathCadApp() {
             imagePicker.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
             )
+        }
+    }
+
+    fun refreshOcrStatus() {
+        ocrInstalled = ocrManager.isInstalled()
+        ocrSizeLabel = formatOcrSize(ocrManager.unpackedBytes())
+    }
+
+    val ocrZipPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { pickedUri ->
+        if (pickedUri == null) return@rememberLauncherForActivityResult
+        ocrInstallBusy = true
+        ocrInstallError = null
+        scope.launch {
+            val installed = ocrManager.installFromUri(pickedUri) { phase ->
+                scope.launch { ocrInstallProgress = phase }
+            }
+            ocrInstallBusy = false
+            ocrInstallProgress = null
+            installed.fold(
+                onSuccess = {
+                    ocrEngine?.close()
+                    ocrEngine = null
+                    refreshOcrStatus()
+                    showOcrInstall = false
+                },
+                onFailure = { error ->
+                    ocrInstallError = error.message ?: error.toString()
+                    showOcrInstall = true
+                },
+            )
+        }
+    }
+    val launchOcrZipPicker: () -> Unit = {
+        CrashGuard.run {
+            ocrZipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+        }
+    }
+
+    val ocrImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { pickedUri ->
+        if (pickedUri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val decoded = withContext(Dispatchers.IO) { decodeOcrBitmap(context, pickedUri) }
+            if (decoded == null) {
+                ocrCropError = context.getString(R.string.ocr_error_image)
+            } else {
+                ocrBitmap?.recycle()
+                ocrBitmap = decoded
+                ocrCropError = null
+                ocrResult = null
+            }
+        }
+    }
+    val launchOcrFlow: () -> Unit = {
+        if (!ocrManager.isInstalled()) {
+            ocrInstallError = null
+            showOcrInstall = true
+        } else {
+            CrashGuard.run {
+                ocrImagePicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            }
+        }
+    }
+
+    val latestOcrEngine = rememberUpdatedState(ocrEngine)
+    val latestOcrBitmap = rememberUpdatedState(ocrBitmap)
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOcrEngine.value?.close()
+            latestOcrBitmap.value?.recycle()
         }
     }
 
@@ -286,6 +383,21 @@ fun MathCadApp() {
                         performance = performance,
                         onSettingsChange = { settings = it },
                         backdropState = backdropState,
+                        ocrInstalled = ocrInstalled,
+                        ocrSizeLabel = ocrSizeLabel,
+                        ocrBusy = ocrInstallBusy,
+                        onInstallOcr = {
+                            ocrInstallError = null
+                            showOcrInstall = true
+                        },
+                        onDeleteOcr = {
+                            scope.launch {
+                                ocrEngine?.close()
+                                ocrEngine = null
+                                ocrManager.deleteModel()
+                                refreshOcrStatus()
+                            }
+                        },
                     )
                 }
             },
@@ -348,6 +460,7 @@ fun MathCadApp() {
                         onOpenCanvasManager = { showCanvasSheet = true },
                         onImportLatex = { showLatexImport = true },
                         onInsertImage = launchImagePicker,
+                        onRecognizeFormula = launchOcrFlow,
                         onExport = {
                             typeCanvas.clearFocus()
                             showExport = true
@@ -617,6 +730,67 @@ fun MathCadApp() {
             )
         }
 
+        if (showOcrInstall) {
+            OcrInstallDialog(
+                busy = ocrInstallBusy,
+                progress = ocrInstallProgress,
+                error = ocrInstallError,
+                onInstall = launchOcrZipPicker,
+                onDismiss = { if (!ocrInstallBusy) showOcrInstall = false },
+            )
+        }
+
+        val cropBitmap = ocrBitmap
+        if (cropBitmap != null && ocrResult == null) {
+            FormulaCropScreen(
+                bitmap = cropBitmap,
+                recognizing = ocrRecognizing,
+                error = ocrCropError,
+                onCancel = {
+                    if (!ocrRecognizing) {
+                        cropBitmap.recycle()
+                        ocrBitmap = null
+                        ocrCropError = null
+                    }
+                },
+                onCropTooSmall = { ocrCropError = context.getString(R.string.ocr_error_crop) },
+                onRecognize = { cropped ->
+                    ocrRecognizing = true
+                    ocrCropError = null
+                    scope.launch {
+                        val engine = ocrEngine ?: OcrEngine(ocrManager.modelDir).also { ocrEngine = it }
+                        val recognized = engine.recognize(cropped)
+                        cropped.recycle()
+                        ocrRecognizing = false
+                        recognized.fold(
+                            onSuccess = { ocrResult = it },
+                            onFailure = { error ->
+                                ocrCropError = error.message ?: context.getString(R.string.ocr_error_recognize)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+
+        val recognized = ocrResult
+        if (recognized != null) {
+            FormulaOcrResultScreen(
+                result = recognized,
+                onInsert = { latex ->
+                    ocrResult = null
+                    ocrBitmap?.recycle()
+                    ocrBitmap = null
+                    scope.launch { typeCanvas.importLatex(latex) }
+                },
+                onClose = {
+                    ocrResult = null
+                    ocrBitmap?.recycle()
+                    ocrBitmap = null
+                },
+            )
+        }
+
         if (showExport) {
             ExportScreen(
                 cells = typeCanvas.cells,
@@ -634,3 +808,9 @@ fun MathCadApp() {
 /** Stable sort keeping pinned canvases on top without reshuffling the rest. */
 private fun pinnedFirst(items: List<CanvasItem>): List<CanvasItem> =
     items.sortedByDescending { it.pinned }
+
+private fun formatOcrSize(bytes: Long): String {
+    if (bytes <= 0L) return ""
+    val mb = bytes / (1024.0 * 1024.0)
+    return if (mb >= 10.0) "%.0f MB".format(mb) else "%.1f MB".format(mb)
+}

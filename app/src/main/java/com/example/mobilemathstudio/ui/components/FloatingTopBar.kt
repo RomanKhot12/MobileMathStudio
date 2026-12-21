@@ -20,11 +20,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Functions
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Menu
@@ -71,6 +73,7 @@ fun FloatingTopBar(
     onOpenCanvasManager: () -> Unit,
     onImportLatex: () -> Unit,
     onInsertImage: () -> Unit = {},
+    onRecognizeFormula: () -> Unit = {},
     onExport: () -> Unit,
     settingsOpen: Boolean = false,
     modifier: Modifier = Modifier,
@@ -86,6 +89,7 @@ fun FloatingTopBar(
         onOpenCanvasManager = onOpenCanvasManager,
         onImportLatex = onImportLatex,
         onInsertImage = onInsertImage,
+        onRecognizeFormula = onRecognizeFormula,
         onExport = onExport,
         modifier = modifier,
     )
@@ -97,6 +101,7 @@ private fun TopBarIconsRow(
     onOpenSettings: () -> Unit,
     onImportLatex: () -> Unit,
     onInsertImage: () -> Unit,
+    onRecognizeFormula: () -> Unit,
     onExport: () -> Unit,
     onOpenCanvasManager: () -> Unit,
 ) {
@@ -132,6 +137,14 @@ private fun TopBarIconsRow(
         }
         TopBarSlot {
             GlassIconButton(
+                icon = Icons.Outlined.DocumentScanner,
+                contentDescription = stringResource(R.string.cd_recognize_formula),
+                tint = iconTint,
+                onClick = onRecognizeFormula,
+            )
+        }
+        TopBarSlot {
+            GlassIconButton(
                 icon = Icons.Outlined.IosShare,
                 contentDescription = stringResource(R.string.cd_export),
                 tint = iconTint,
@@ -157,6 +170,7 @@ private fun PixelFloatingTopBar(
     onOpenCanvasManager: () -> Unit,
     onImportLatex: () -> Unit,
     onInsertImage: () -> Unit,
+    onRecognizeFormula: () -> Unit,
     onExport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -183,6 +197,7 @@ private fun PixelFloatingTopBar(
         ),
         Triple(Icons.Rounded.Functions, stringResource(R.string.cd_import_latex), onImportLatex),
         Triple(Icons.Rounded.AddPhotoAlternate, stringResource(R.string.cd_insert_image), onInsertImage),
+        Triple(Icons.Rounded.DocumentScanner, stringResource(R.string.cd_recognize_formula), onRecognizeFormula),
         Triple(Icons.Rounded.IosShare, stringResource(R.string.cd_export), onExport),
         Triple(Icons.Rounded.Dashboard, stringResource(R.string.cd_canvas_manager), onOpenCanvasManager),
     )

@@ -217,4 +217,31 @@
     <string name="mathcad_delete_note">Удалить заметку</string>
     <string name="mathcad_disconnect_wires">Отсоединить блок</string>
     <string name="mathcad_live_badge">Live</string>
+
+    <string name="cd_recognize_formula">Распознать формулу</string>
+    <string name="ocr_install_title">Офлайн-распознавание формул</string>
+    <string name="ocr_install_body">Распознаёт формулы с фото или скриншота в LaTeX прямо на устройстве. Модель около 22 МБ, работает без интернета, лицензия MIT.</string>
+    <string name="ocr_install_zip">Установить модель (.zip)</string>
+    <string name="ocr_progress_copy">Чтение архива…</string>
+    <string name="ocr_progress_verify">Проверка SHA-256…</string>
+    <string name="ocr_progress_unpack">Распаковка модели…</string>
+    <string name="ocr_crop_image">Выбранное изображение формулы</string>
+    <string name="ocr_crop_hint">Потяните четыре уголка вокруг формулы и нажмите «Распознать».</string>
+    <string name="ocr_recognize">Распознать</string>
+    <string name="ocr_result_title">Распознанная формула</string>
+    <string name="ocr_elapsed">%1$s s</string>
+    <string name="ocr_latex_field">LaTeX</string>
+    <string name="ocr_copy_latex">Копировать LaTeX</string>
+    <string name="ocr_insert_canvas">Вставить на полотно</string>
+    <string name="ocr_close">Закрыть</string>
+    <string name="ocr_error_image">Не удалось открыть выбранное изображение</string>
+    <string name="ocr_error_recognize">Не удалось распознать формулу</string>
+    <string name="ocr_error_crop">Выделите область побольше вокруг формулы</string>
+    <string name="settings_ocr">Офлайн-модель формул</string>
+    <string name="settings_ocr_installed">Установлена · %1$s</string>
+    <string name="settings_ocr_missing">Не установлена</string>
+    <string name="settings_ocr_install">Установить</string>
+    <string name="settings_ocr_delete">Удалить</string>
+    <string name="settings_ocr_delete_title">Удалить офлайн-модель?</string>
+    <string name="settings_ocr_delete_body">Освободится около 30 МБ. Позже модель можно установить снова из ZIP.</string>
 </resources>

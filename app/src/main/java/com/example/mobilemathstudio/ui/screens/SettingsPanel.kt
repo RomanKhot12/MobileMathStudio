@@ -106,6 +106,11 @@ fun SettingsPanel(
     performance: PerformanceSnapshot,
     onSettingsChange: (AppSettings) -> Unit,
     backdropState: com.example.mobilemathstudio.ui.glass.LiquidGlassBackdropState? = null,
+    ocrInstalled: Boolean = false,
+    ocrSizeLabel: String = "",
+    ocrBusy: Boolean = false,
+    onInstallOcr: () -> Unit = {},
+    onDeleteOcr: () -> Unit = {},
     rootModifier: Modifier = Modifier,
 ) {
     val dark = LocalIsDarkTheme.current
@@ -353,6 +358,21 @@ fun SettingsPanel(
 
             HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
 
+            SectionLabel(stringResource(R.string.settings_ocr), scheme.primary, pixel)
+            OcrModelStatusRow(
+                installed = ocrInstalled,
+                sizeLabel = ocrSizeLabel,
+                busy = ocrBusy,
+                dark = dark,
+                pixel = pixel,
+                primary = primary,
+                muted = muted,
+                onInstall = onInstallOcr,
+                onDelete = onDeleteOcr,
+            )
+
+            HorizontalDivider(color = divider, modifier = Modifier.padding(vertical = 4.dp))
+
             SectionLabel(stringResource(R.string.settings_support), scheme.primary, pixel)
             Text(
                 text = stringResource(R.string.settings_support_hint),
@@ -500,6 +520,99 @@ private fun LiquidGlassSlidersCard(
             onValueChange = onMirrorChange,
             valueRange = 0f..1f,
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun OcrModelStatusRow(
+    installed: Boolean,
+    sizeLabel: String,
+    busy: Boolean,
+    dark: Boolean,
+    pixel: Boolean,
+    primary: Color,
+    muted: Color,
+    onInstall: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    val glass = LocalLiquidGlassEnabled.current
+    val bg = when {
+        pixel && glass -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (dark) 0.54f else 0.66f)
+        pixel -> MaterialTheme.colorScheme.surfaceContainerHigh
+        dark -> Color.White.copy(alpha = 0.06f)
+        else -> WinLightSurfaceElevated
+    }
+    val rowShape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(bg)
+            .then(
+                if (glass) {
+                    Modifier.border(
+                        0.7.dp,
+                        if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f),
+                        rowShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = if (installed) {
+                stringResource(R.string.settings_ocr_installed, sizeLabel.ifBlank { "~30 MB" })
+            } else {
+                stringResource(R.string.settings_ocr_missing)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = primary,
+        )
+        Text(
+            text = stringResource(R.string.ocr_install_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (installed) {
+                TextButton(onClick = { confirmDelete = true }, enabled = !busy) {
+                    Text(stringResource(R.string.settings_ocr_delete))
+                }
+            } else {
+                TextButton(onClick = onInstall, enabled = !busy) {
+                    Text(stringResource(R.string.settings_ocr_install))
+                }
+            }
+        }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.settings_ocr_delete_title)) },
+            text = { Text(stringResource(R.string.settings_ocr_delete_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_ocr_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
     }
 }

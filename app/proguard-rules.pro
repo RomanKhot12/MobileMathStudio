@@ -18,6 +18,9 @@
 # Hipparchus formats its localized messages through enum names.
 -keepclassmembers enum org.hipparchus.** { *; }
 
+# ONNX Runtime loads JNI entry points and session classes by name.
+-keep class ai.onnxruntime.** { *; }
+
 # Desktop-only APIs referenced by optional Symja code paths (AWT, javax.script,
 # JMX, Graal, etc.) are never executed on Android.
 -dontwarn **

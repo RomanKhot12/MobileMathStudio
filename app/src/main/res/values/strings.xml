@@ -218,4 +218,31 @@
     <string name="mathcad_delete_note">Delete note</string>
     <string name="mathcad_disconnect_wires">Disconnect block</string>
     <string name="mathcad_live_badge">Live</string>
+
+    <string name="cd_recognize_formula">Recognize formula</string>
+    <string name="ocr_install_title">Offline formula recognition</string>
+    <string name="ocr_install_body">Recognizes formulas from a photo or screenshot into LaTeX on this device. The model is about 22 MB, works without internet, and is licensed under MIT.</string>
+    <string name="ocr_install_zip">Install model (.zip)</string>
+    <string name="ocr_progress_copy">Reading the archive…</string>
+    <string name="ocr_progress_verify">Checking SHA-256…</string>
+    <string name="ocr_progress_unpack">Unpacking the model…</string>
+    <string name="ocr_crop_image">Selected formula image</string>
+    <string name="ocr_crop_hint">Drag the four corners around the formula, then tap Recognize.</string>
+    <string name="ocr_recognize">Recognize</string>
+    <string name="ocr_result_title">Recognized formula</string>
+    <string name="ocr_elapsed">%1$s s</string>
+    <string name="ocr_latex_field">LaTeX</string>
+    <string name="ocr_copy_latex">Copy LaTeX</string>
+    <string name="ocr_insert_canvas">Insert on canvas</string>
+    <string name="ocr_close">Close</string>
+    <string name="ocr_error_image">Could not open the selected image</string>
+    <string name="ocr_error_recognize">Recognition failed</string>
+    <string name="ocr_error_crop">Select a larger area around the formula</string>
+    <string name="settings_ocr">Offline formula model</string>
+    <string name="settings_ocr_installed">Installed · %1$s</string>
+    <string name="settings_ocr_missing">Not installed</string>
+    <string name="settings_ocr_install">Install</string>
+    <string name="settings_ocr_delete">Delete</string>
+    <string name="settings_ocr_delete_title">Delete the offline model?</string>
+    <string name="settings_ocr_delete_body">This frees about 30 MB. You can install the ZIP again later.</string>
 </resources>

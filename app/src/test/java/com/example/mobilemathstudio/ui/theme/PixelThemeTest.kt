@@ -15,8 +15,8 @@ import org.junit.Test
 class PixelThemeTest {
 
     @Test
-    fun versionIs01121AndUnifiedExpressiveWithLiquidGlassStaysTheDefault() {
-        assertEquals("0.1.12.1", APP_VERSION_NAME)
+    fun versionIs0113AndUnifiedExpressiveWithLiquidGlassStaysTheDefault() {
+        assertEquals("0.1.13", APP_VERSION_NAME)
         val fresh = AppSettings()
         assertEquals(DesignStyle.GooglePixel, fresh.designStyle)
         assertEquals(PixelPalette.System, fresh.pixelPalette)
