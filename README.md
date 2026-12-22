@@ -1,6 +1,6 @@
 # Mobile Math Studio
 
-An Android mathematical workspace (`v0.1.11`) with an infinite 2D formula canvas, built-in symbolic CAS solver (Symja), interactive graphing engine, dual visual presets (**Liquid Glass** & **Google Pixel / Material 3 Expressive**), experimental **MathCAD** worksheet mode with node-wiring, and print-ready PDF/PNG/JPG export.
+An Android mathematical workspace (`v0.2.1`) with an infinite 2D formula canvas, built-in symbolic CAS solver (Symja), interactive graphing engine, dual visual presets (**Liquid Glass** & **Google Pixel / Material 3 Expressive**), experimental **MathCAD** worksheet mode with node-wiring, and print-ready PDF/PNG/JPG export.
 
 ---
 
@@ -16,6 +16,7 @@ An Android mathematical workspace (`v0.1.11`) with an infinite 2D formula canvas
 - **Interactive Graphing Engine** — Plots explicit (`y = f(x)`, `x = g(y)`), implicit (`F(x, y) = 0`), **parametric** (`x(t), y(t)`), and **polar** (`r = f(θ)`) curves with distinct per-curve system colors, discontinuity/asymptote detection, domain-clipped systems, shaded inequalities, and strict 1:1 isometric fullscreen mode.
 - **Dual Visual Presets** — **Liquid Glass** (unified single-panel AGSL `RuntimeShader` glass keyboard + frosted cards with Expressive shapes) and **Google Pixel / Material Design 3 Expressive** (`MaterialExpressiveTheme`, `MotionScheme.expressive()`, `MaterialShapes`, `LoadingIndicator`, tonal hierarchy, and Rounded Material Icons).
 - **Experimental MathCAD Mode (Opt-in in Settings)** — Local (`:=`) and global (`≡`) variable/function assignments, on-demand block solving, physical units (`UnitEngine`), vectors/matrices (`MatrixEngine`), text/heading notes, snap-to-grid, and **grid-routed Node-Wiring** to group connected blocks into isolated shared-variable scopes.
+- **Offline Formula Scanner (`v0.2` / `0.2.1`)** — On-device Pix2Text-MFR-1.5 INT8 via ONNX Runtime, MIT model pack `22.06 MB`, pure Kotlin BPE decoder, gallery EXIF orientation, 90° crop rotation, Russian textbook aliases (`tg`, `ctg`, `arctg`, `lg`, …), and answer copy as text or LaTeX.
 - **PDF, PNG & JPG Export** — Interactive A4 page layout editor exporting opaque, high-contrast PNG/JPG images and multi-page PDF documents (including explicit, implicit, parametric, and polar plots).
 
 ## Tech Stack
@@ -53,7 +54,7 @@ On Windows PowerShell, use `.\gradlew.bat` instead of `./gradlew`.
 
 ## Русский
 
-**Mobile Math Studio** (`v0.1.11`) — Android-приложение для работы с математикой на бесконечном 2D-холсте со встроенным символьным решателем (Symja CAS), интерактивным графопостроителем, двойным интерфейсом (**Liquid Glass** и **Google Pixel / Material 3 Expressive**), экспериментальным режимом **MathCAD** со связыванием блоков по сетке и экспортом в PDF/PNG/JPG.
+**Mobile Math Studio** (`v0.2.1`) — Android-приложение для работы с математикой на бесконечном 2D-холсте со встроенным символьным решателем (Symja CAS), интерактивным графопостроителем, двойным интерфейсом (**Liquid Glass** и **Google Pixel / Material 3 Expressive**), экспериментальным режимом **MathCAD** со связыванием блоков по сетке и экспортом в PDF/PNG/JPG.
 
 ### Основные возможности
 
@@ -67,6 +68,7 @@ On Windows PowerShell, use `.\gradlew.bat` instead of `./gradlew`.
 - **Графопостроитель** — явные, неявные, **параметрические** (`x(t), y(t)`) и **полярные** (`r = f(θ)`) кривые, отдельные цвета для кривых в системах, разрывы/асимптоты, закраска областей неравенств и полноэкранный режим 1:1.
 - **Двойной стиль интерфейса** — **Liquid Glass** (единая быстрая стеклянная панель клавиатуры на AGSL + выразительные формы поверх стекла) и **Google Pixel / Material Design 3 Expressive** (`MaterialExpressiveTheme`, `MotionScheme.expressive()`, `MaterialShapes`, `LoadingIndicator` и округлые значки Material).
 - **Экспериментальный режим MathCAD** (включается в Настройках) — локальное (`:=`) и глобальное (`≡`) присваивание, расчёт конкретного блока по кнопке «Отправить», физические единицы измерения, векторы/матрицы, текстовые заметки, сетка привязки и **связывание блоков ортогональными линиями по сетке (Node-Wiring)** для изолированных групп переменных.
+- **Офлайн-сканер формул (`v0.2` / `0.2.1`)** — Pix2Text-MFR-1.5 INT8 на устройстве через ONNX Runtime, пакет модели MIT `22.06 МБ`, чистый Kotlin BPE-декодер, учёт EXIF, поворот кадра на 90°, русские учебниковые алиасы (`tg`, `ctg`, `arctg`, `lg`, …) и копирование ответа как текст или LaTeX.
 - **Экспорт в PDF, PNG и JPG** — редактор страниц A4, непрозрачный читаемый фон PNG/JPG и полная отрисовка всех видов графиков в PDF.
 
 ### Сборка

@@ -65,9 +65,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mobilemathstudio.R
 import com.example.mobilemathstudio.math.LatexImporter
+import com.example.mobilemathstudio.ocr.DownloadProgress
 import com.example.mobilemathstudio.ocr.InstallProgress
+import com.example.mobilemathstudio.ocr.NormCrop
 import com.example.mobilemathstudio.ocr.OcrResult
+import com.example.mobilemathstudio.ocr.rotateCropClockwise
 import com.example.mobilemathstudio.ui.math.StructuredMathView
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -76,8 +80,11 @@ import kotlin.math.roundToInt
 fun OcrInstallDialog(
     busy: Boolean,
     progress: InstallProgress?,
+    download: DownloadProgress?,
     error: String?,
+    onDownload: () -> Unit,
     onInstall: () -> Unit,
+    onCancelDownload: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -96,13 +103,23 @@ fun OcrInstallDialog(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                         Text(
-                            text = stringResource(
-                                when (progress) {
-                                    InstallProgress.Verifying -> R.string.ocr_progress_verify
-                                    InstallProgress.Unpacking -> R.string.ocr_progress_unpack
-                                    else -> R.string.ocr_progress_copy
-                                },
-                            ),
+                            text = when (download) {
+                                is DownloadProgress.Downloading -> stringResource(
+                                    R.string.ocr_progress_download,
+                                    download.percent,
+                                    download.copied / (1024.0 * 1024.0),
+                                    if (download.total > 0L) download.total / (1024.0 * 1024.0) else 22.06,
+                                )
+                                DownloadProgress.Verifying -> stringResource(R.string.ocr_progress_verify)
+                                DownloadProgress.Unpacking -> stringResource(R.string.ocr_progress_unpack)
+                                null -> stringResource(
+                                    when (progress) {
+                                        InstallProgress.Verifying -> R.string.ocr_progress_verify
+                                        InstallProgress.Unpacking -> R.string.ocr_progress_unpack
+                                        else -> R.string.ocr_progress_copy
+                                    },
+                                )
+                            },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -117,12 +134,20 @@ fun OcrInstallDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onInstall, enabled = !busy) {
-                Text(stringResource(R.string.ocr_install_zip))
+            Column {
+                TextButton(onClick = onDownload, enabled = !busy) {
+                    Text(stringResource(R.string.ocr_download_model))
+                }
+                TextButton(onClick = onInstall, enabled = !busy) {
+                    Text(stringResource(R.string.ocr_install_zip))
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
+            TextButton(
+                onClick = { if (busy && download != null) onCancelDownload() else onDismiss() },
+                enabled = !busy || download != null,
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         },
@@ -140,10 +165,20 @@ fun FormulaCropScreen(
 ) {
     BackHandler(onBack = onCancel)
     val density = LocalDensity.current
+    var image by remember(bitmap) { mutableStateOf(bitmap) }
+    var rotating by remember { mutableStateOf(false) }
     var left by remember { mutableFloatStateOf(0.08f) }
     var top by remember { mutableFloatStateOf(0.18f) }
     var right by remember { mutableFloatStateOf(0.92f) }
     var bottom by remember { mutableFloatStateOf(0.82f) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val latestImage = rememberUpdatedState(image)
+    androidx.compose.runtime.DisposableEffect(bitmap) {
+        onDispose {
+            val current = latestImage.value
+            if (current !== bitmap && !current.isRecycled) current.recycle()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -159,11 +194,11 @@ fun FormulaCropScreen(
             ) {
                 val boxW = constraints.maxWidth.toFloat()
                 val boxH = constraints.maxHeight.toFloat()
-                val imageRect = remember(boxW, boxH, bitmap.width, bitmap.height) {
-                    fitRect(boxW, boxH, bitmap.width.toFloat(), bitmap.height.toFloat())
+                val imageRect = remember(boxW, boxH, image.width, image.height) {
+                    fitRect(boxW, boxH, image.width.toFloat(), image.height.toFloat())
                 }
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = image.asImageBitmap(),
                     contentDescription = stringResource(R.string.ocr_crop_image),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
@@ -222,6 +257,29 @@ fun FormulaCropScreen(
                 if (!error.isNullOrBlank()) {
                     Text(text = error, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall)
                 }
+                TextButton(
+                    onClick = {
+                        if (rotating || recognizing) return@TextButton
+                        rotating = true
+                        val source = image
+                        scope.launch {
+                            val rotated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                rotateBitmapClockwise(source)
+                            }
+                            val next = rotateCropClockwise(NormCrop(left, top, right, bottom))
+                            if (image !== bitmap && image !== rotated) image.recycle()
+                            image = rotated
+                            left = next.left
+                            top = next.top
+                            right = next.right
+                            bottom = next.bottom
+                            rotating = false
+                        }
+                    },
+                    enabled = !recognizing && !rotating,
+                ) {
+                    Text(stringResource(R.string.ocr_rotate), color = Color.White)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -231,7 +289,7 @@ fun FormulaCropScreen(
                     }
                     Button(
                         onClick = {
-                            val cropped = cropBitmap(bitmap, left, top, right, bottom)
+                            val cropped = cropBitmap(image, left, top, right, bottom)
                             if (cropped == null) onCropTooSmall() else onRecognize(cropped)
                         },
                         enabled = !recognizing,
@@ -394,6 +452,8 @@ private fun applyExif(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
                 ExifInterface.ORIENTATION_ROTATE_90 -> 90f
                 ExifInterface.ORIENTATION_ROTATE_180 -> 180f
                 ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                ExifInterface.ORIENTATION_TRANSPOSE -> 90f
+                ExifInterface.ORIENTATION_TRANSVERSE -> 270f
                 else -> 0f
             }
         } ?: 0f
@@ -403,6 +463,11 @@ private fun applyExif(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
     return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also {
         if (it !== bitmap) bitmap.recycle()
     }
+}
+
+private fun rotateBitmapClockwise(source: Bitmap): Bitmap {
+    val matrix = Matrix().apply { postRotate(90f) }
+    return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
 }
 
 private fun cropBitmap(source: Bitmap, left: Float, top: Float, right: Float, bottom: Float): Bitmap? {

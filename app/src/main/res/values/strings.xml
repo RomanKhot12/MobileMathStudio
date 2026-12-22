@@ -222,7 +222,15 @@
     <string name="cd_recognize_formula">Recognize formula</string>
     <string name="ocr_install_title">Offline formula recognition</string>
     <string name="ocr_install_body">Recognizes formulas from a photo or screenshot into LaTeX on this device. The model is about 22 MB, works without internet, and is licensed under MIT.</string>
-    <string name="ocr_install_zip">Install model (.zip)</string>
+    <string name="ocr_install_zip">Install from file (.zip)</string>
+    <string name="ocr_download_model">Download model (22 MB)</string>
+    <string name="ocr_progress_download">Downloading %1$d%% · %2$.1f / %3$.1f MB</string>
+    <string name="ocr_rotate">Rotate 90°</string>
+    <string name="answer_copy_text">Text</string>
+    <string name="answer_copy_latex">LaTeX</string>
+    <string name="cd_copy_answer_text">Copy answer as text</string>
+    <string name="cd_copy_answer_latex">Copy answer as LaTeX</string>
+    <string name="answer_copied">Copied</string>
     <string name="ocr_progress_copy">Reading the archive…</string>
     <string name="ocr_progress_verify">Checking SHA-256…</string>
     <string name="ocr_progress_unpack">Unpacking the model…</string>

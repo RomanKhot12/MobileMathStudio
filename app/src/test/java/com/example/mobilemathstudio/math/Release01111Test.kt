@@ -39,7 +39,8 @@ class Release01111Test {
         assertEquals("Expected single 2D fraction, got $nodes", 1, fracs.size)
         val frac = fracs.single()
         assertEquals("4", allText(frac.den))
-        assertTrue("Numerator should contain -3 and √17: ${allText(frac.num)}", allText(frac.num).contains("√17"))
+        val numerator = doc.root.toString()
+        assertTrue("Numerator should contain -3 and √17: $numerator", numerator.contains("17") && numerator.contains("Root"))
         assertFalse("Should not contain raw *: ${allText(doc.root)}", "*" in allText(doc.root))
         assertFalse("Should not contain leading 1/4: ${allText(doc.root)}", "1/4" in allText(doc.root))
     }

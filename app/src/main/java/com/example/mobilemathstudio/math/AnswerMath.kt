@@ -55,8 +55,21 @@ object AnswerMath {
 
     private fun parseLine(line: String): AnswerLine {
         val at = line.indexOf('=')
-        return if (at < 0) AnswerLine(label = "", value = line.trim())
-        else AnswerLine(label = line.take(at).trim(), value = line.substring(at + 1).trim())
+        if (at < 0) return AnswerLine(label = "", value = line.trim())
+        val label = line.take(at).trim()
+        // Only a variable name is a label. An integral or any other left-hand
+        // expression stays inside the value so the whole line is drawn in 2D.
+        return if (isAnswerLabel(label)) {
+            AnswerLine(label = label, value = line.substring(at + 1).trim())
+        } else {
+            AnswerLine(label = "", value = line.trim())
+        }
+    }
+
+    private fun isAnswerLabel(label: String): Boolean {
+        if (label.isEmpty()) return false
+        if (SUBSCRIPT_LABEL.matches(label)) return true
+        return label.all { it.isLetterOrDigit() || it == '_' || it == 'π' } && label.any { it.isLetter() }
     }
 
     private fun braceFor(lines: List<AnswerLine>): AnswerBrace {
@@ -188,22 +201,60 @@ object AnswerMath {
 
     private fun valueNodes(value: String): List<MathNode> {
         val normalized = normalizeAnswerDisplay(value)
-        val nodes = mutableListOf<MathNode>()
+        return parseAnswer(normalized).ifEmpty { listOf(MathNode.Text(normalized)) }
+    }
+
+    /**
+     * Walks an answer and turns roots, stacked fractions and powers into nodes.
+     * A slash stays text only when it is not a fraction (`sin(x)/2` keeps the call).
+     */
+    private fun parseAnswer(source: String): List<MathNode> {
+        val out = mutableListOf<MathNode>()
+        val text = StringBuilder()
         var index = 0
-        while (index < normalized.length) {
-            val fraction = fractionAt(normalized, index)
-            if (fraction == null) {
-                val next = nextFractionStart(normalized, index + 1)
-                val end = next ?: normalized.length
-                if (end > index) nodes += inlineMathNodes(normalized.substring(index, end))
-                index = end
-            } else {
-                if (fraction.start > index) nodes += inlineMathNodes(normalized.substring(index, fraction.start))
-                nodes += fractionNodes(fraction.numerator, fraction.denominator)
-                index = fraction.end
+        fun flush() {
+            if (text.isNotEmpty()) {
+                out += inlineMathNodes(text.toString())
+                text.clear()
             }
         }
-        return nodes.ifEmpty { listOf(MathNode.Text(normalized)) }
+        while (index < source.length) {
+            if (source[index] == '√') {
+                flush()
+                val (node, next) = parseRoot(source, index)
+                out += node
+                index = next
+                continue
+            }
+            val fraction = fractionAt(source, index)
+            if (fraction != null) {
+                flush()
+                out += fractionNodes(fraction.numerator, fraction.denominator)
+                index = fraction.end
+                continue
+            }
+            text.append(source[index])
+            index++
+        }
+        flush()
+        return out
+    }
+
+    private fun parseRoot(source: String, start: Int): Pair<MathNode, Int> {
+        var i = start + 1
+        while (i < source.length && source[i].isWhitespace()) i++
+        if (i < source.length && source[i] == '(') {
+            val close = matchingClose(source, i)
+            if (close != null) {
+                val inner = parseAnswer(source.substring(i + 1, close))
+                return MathNode.Root(null, wrapInline(inner)) to (close + 1)
+            }
+        }
+        val token = TOKEN.find(source, i)
+        if (token != null && token.range.first == i) {
+            return MathNode.Root(null, MathNode.Text(token.value)) to (token.range.last + 1)
+        }
+        return MathNode.Text("√") to (start + 1)
     }
 
     /**
@@ -331,6 +382,13 @@ object AnswerMath {
             val den = denominatorAt(value, close + 2) ?: return null
             return FractionSpan(index, den.end, value.substring(index + 1, close), den.text)
         }
+        if (value[index] == '√' && operandStart(value, index)) {
+            val (_, next) = parseRoot(value, index)
+            if (value.getOrNull(next) == '/') {
+                val den = denominatorAt(value, next + 1) ?: return null
+                return FractionSpan(index, den.end, value.substring(index, next), den.text)
+            }
+        }
         val simple = SIMPLE_FRACTION.find(value, index) ?: return null
         if (simple.range.first != index) return null
         if (!operandStart(value, index)) return null
@@ -374,6 +432,10 @@ object AnswerMath {
             val close = matchingClose(value, start) ?: return null
             return DenSpan(close + 1, value.substring(start + 1, close))
         }
+        if (value[start] == '√') {
+            val (_, next) = parseRoot(value, start)
+            if (next > start + 1) return DenSpan(next, value.substring(start, next))
+        }
         val match = TOKEN.find(value, start) ?: return null
         if (match.range.first != start) return null
         return DenSpan(match.range.last + 1, match.value)
@@ -390,8 +452,8 @@ object AnswerMath {
         val numClean = displayOperand(if (singleNegTerm) trimmedNum.removePrefix("-").trim() else trimmedNum)
         val denClean = displayOperand(denominator.trim())
         val fraction = MathNode.Fraction(
-            num = wrapInline(inlineMathNodes(numClean)),
-            den = wrapInline(inlineMathNodes(denClean)),
+            num = wrapInline(parseAnswer(numClean)),
+            den = wrapInline(parseAnswer(denClean)),
         )
         // The sign belongs beside the bar, not on top of it.
         return if (singleNegTerm) listOf(MathNode.Text(MINUS), fraction) else listOf(fraction)

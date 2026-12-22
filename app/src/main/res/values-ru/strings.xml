@@ -221,7 +221,15 @@
     <string name="cd_recognize_formula">Распознать формулу</string>
     <string name="ocr_install_title">Офлайн-распознавание формул</string>
     <string name="ocr_install_body">Распознаёт формулы с фото или скриншота в LaTeX прямо на устройстве. Модель около 22 МБ, работает без интернета, лицензия MIT.</string>
-    <string name="ocr_install_zip">Установить модель (.zip)</string>
+    <string name="ocr_install_zip">Установить из файла (.zip)</string>
+    <string name="ocr_download_model">Скачать модель (22 МБ)</string>
+    <string name="ocr_progress_download">Скачивание %1$d%% · %2$.1f / %3$.1f МБ</string>
+    <string name="ocr_rotate">Повернуть 90°</string>
+    <string name="answer_copy_text">Текст</string>
+    <string name="answer_copy_latex">LaTeX</string>
+    <string name="cd_copy_answer_text">Скопировать ответ как текст</string>
+    <string name="cd_copy_answer_latex">Скопировать ответ как LaTeX</string>
+    <string name="answer_copied">Скопировано</string>
     <string name="ocr_progress_copy">Чтение архива…</string>
     <string name="ocr_progress_verify">Проверка SHA-256…</string>
     <string name="ocr_progress_unpack">Распаковка модели…</string>

@@ -110,6 +110,7 @@ fun SettingsPanel(
     ocrSizeLabel: String = "",
     ocrBusy: Boolean = false,
     onInstallOcr: () -> Unit = {},
+    onDownloadOcr: () -> Unit = {},
     onDeleteOcr: () -> Unit = {},
     rootModifier: Modifier = Modifier,
 ) {
@@ -368,6 +369,7 @@ fun SettingsPanel(
                 primary = primary,
                 muted = muted,
                 onInstall = onInstallOcr,
+                onDownload = onDownloadOcr,
                 onDelete = onDeleteOcr,
             )
 
@@ -534,6 +536,7 @@ private fun OcrModelStatusRow(
     primary: Color,
     muted: Color,
     onInstall: () -> Unit,
+    onDownload: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -584,8 +587,11 @@ private fun OcrModelStatusRow(
                     Text(stringResource(R.string.settings_ocr_delete))
                 }
             } else {
+                TextButton(onClick = onDownload, enabled = !busy) {
+                    Text(stringResource(R.string.ocr_download_model))
+                }
                 TextButton(onClick = onInstall, enabled = !busy) {
-                    Text(stringResource(R.string.settings_ocr_install))
+                    Text(stringResource(R.string.ocr_install_zip))
                 }
             }
         }

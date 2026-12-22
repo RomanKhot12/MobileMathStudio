@@ -998,7 +998,27 @@ object SymjaEngine {
      * `ix` is the product of the imaginary unit and `x`, not a variable named ix.
      * Function names (`sin`, `integral`, …) are left whole.
      */
-    fun prepareUserInput(raw: String): String = promoteImaginaryUnit(splitImaginaryProducts(raw))
+    fun prepareUserInput(raw: String): String =
+        promoteImaginaryUnit(splitImaginaryProducts(rewriteRuAliases(raw)))
+
+    /** Textbook aliases, longest first, and only as whole words. */
+    internal fun rewriteRuAliases(raw: String): String {
+        var text = raw
+        val aliases = listOf(
+            "arctg" to "arctan",
+            "arcctg" to "arccot",
+            "tg" to "tan",
+            "ctg" to "cot",
+            "lg" to "log",
+            "sh" to "sinh",
+            "ch" to "cosh",
+            "th" to "tanh",
+        )
+        for ((alias, replacement) in aliases) {
+            text = Regex("""(?<![A-Za-z\\])$alias(?![A-Za-z])""").replace(text, replacement)
+        }
+        return text
+    }
 
     fun hasImaginaryUnit(prepared: String): Boolean = BARE_I.containsMatchIn(prepared)
 

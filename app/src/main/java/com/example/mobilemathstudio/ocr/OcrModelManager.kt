@@ -16,6 +16,11 @@ import java.util.zip.ZipFile
 class OcrModelManager(context: Context) {
     private val appContext = context.applicationContext
     val modelDir: File = File(File(appContext.filesDir, "ocr_model"), "v1")
+    @Volatile private var downloadCancelled = false
+
+    fun cancelDownload() {
+        downloadCancelled = true
+    }
 
     fun isInstalled(): Boolean = REQUIRED_FILES.all { File(modelDir, it).isFile }
 
@@ -118,7 +123,68 @@ class OcrModelManager(context: Context) {
         if (!isInstalled()) error("Unpacked model is incomplete")
     }
 
+    suspend fun downloadAndInstall(
+        onProgress: (DownloadProgress) -> Unit = {},
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val stagingZip = File(appContext.cacheDir, "ocr_download.zip")
+            val stagingDir = File(appContext.cacheDir, "ocr_unpack_staging")
+            downloadCancelled = false
+            try {
+                downloadZip(stagingZip, onProgress)
+                onProgress(DownloadProgress.Verifying)
+                verifyZip(stagingZip)
+                onProgress(DownloadProgress.Unpacking)
+                if (stagingDir.exists()) stagingDir.deleteRecursively()
+                stagingDir.mkdirs()
+                unpackZip(stagingZip, stagingDir)
+                val unpacked = locateModelRoot(stagingDir)
+                    ?: error("Archive is missing encoder_model.onnx, decoder_model.onnx, tokenizer.json or manifest.json")
+                replaceModelDir(unpacked)
+            } finally {
+                stagingZip.delete()
+                stagingDir.deleteRecursively()
+            }
+        }
+    }
+
+    private fun downloadZip(dest: File, onProgress: (DownloadProgress) -> Unit) {
+        dest.parentFile?.mkdirs()
+        val connection = (java.net.URL(DEFAULT_MODEL_URL).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+        }
+        try {
+            connection.connect()
+            if (connection.responseCode !in 200..299) {
+                error("Download failed: HTTP ${connection.responseCode}")
+            }
+            val total = connection.contentLengthLong
+            connection.inputStream.use { input ->
+                FileOutputStream(dest).use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        if (downloadCancelled || Thread.currentThread().isInterrupted) error("Download cancelled")
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        output.write(buf, 0, read)
+                        copied += read
+                        val percent = if (total > 0L) ((copied * 100L) / total).toInt().coerceIn(0, 100) else 0
+                        onProgress(DownloadProgress.Downloading(percent, copied, total))
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+        if (!dest.isFile || dest.length() <= 0L) error("Downloaded archive is empty")
+    }
+
     companion object {
+        const val DEFAULT_MODEL_URL =
+            "https://github.com/RomanKhot12/MobileMathOCR-Models/releases/download/v1/mobile_math_ocr_v1.zip"
         const val EXPECTED_SHA256 =
             "885a547589721ca5577407e14b9fc5d2ed0c24c278bd24dbff3b40dacf608a91"
         val REQUIRED_FILES = listOf(
@@ -169,4 +235,10 @@ enum class InstallProgress {
     Copying,
     Verifying,
     Unpacking,
+}
+
+sealed class DownloadProgress {
+    data class Downloading(val percent: Int, val copied: Long, val total: Long) : DownloadProgress()
+    data object Verifying : DownloadProgress()
+    data object Unpacking : DownloadProgress()
 }

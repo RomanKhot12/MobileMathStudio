@@ -1690,6 +1690,60 @@ private fun ResultRow(
                 )
             }
         }
+        AnswerCopyButtons(text = display, color = ink)
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AnswerCopyButtons(text: String, color: Color) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    var copied by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(copied) {
+        if (copied != null) {
+            kotlinx.coroutines.delay(1500)
+            copied = null
+        }
+    }
+    fun copy(kind: String, payload: String) {
+        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(kind, payload))
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        copied = kind
+        android.widget.Toast.makeText(context, context.getString(R.string.answer_copied), android.widget.Toast.LENGTH_SHORT).show()
+    }
+    androidx.compose.foundation.layout.FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        CopyChip(
+            label = if (copied == "text") "✓" else stringResource(R.string.answer_copy_text),
+            description = stringResource(R.string.cd_copy_answer_text),
+            color = color,
+            onClick = { copy("text", com.example.mobilemathstudio.math.AnswerCopy.plain(text)) },
+        )
+        CopyChip(
+            label = if (copied == "latex") "✓" else stringResource(R.string.answer_copy_latex),
+            description = stringResource(R.string.cd_copy_answer_latex),
+            color = color,
+            onClick = { copy("latex", com.example.mobilemathstudio.math.AnswerCopy.latex(text)) },
+        )
+    }
+}
+
+@Composable
+private fun CopyChip(label: String, description: String, color: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = label, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

@@ -74,7 +74,8 @@ class OcrEngine(private val modelDir: File) : AutoCloseable {
         val environment = OrtEnvironment.getEnvironment()
         val options = OrtSession.SessionOptions().apply {
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            setIntraOpNumThreads(2)
+            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+            setInterOpNumThreads(1)
         }
         try {
             tokenizer = OcrTokenizer.fromFile(tokenizerFile)
@@ -177,6 +178,7 @@ class OcrEngine(private val modelDir: File) : AutoCloseable {
 
         val tokenIds = ArrayList<Long>(64)
         tokenIds += BOS_ID
+        val recent = ArrayList<Int>(16)
         OnnxTensor.createTensor(
             environment,
             FloatBuffer.wrap(hidden),
@@ -199,7 +201,11 @@ class OcrEngine(private val modelDir: File) : AutoCloseable {
                         argmaxLastToken(result[0].value, ids.size)
                     }
                 }
+                val piece = tok.decode(listOf(nextId), skipSpecialTokens = false)
+                val loose = piece.isBlank() || piece.all { it == '(' || it == ')' || it == '[' || it == ']' || it == '{' || it == '}' }
+                if (decoderShouldStop(recent, nextId, loose)) break
                 tokenIds += nextId.toLong()
+                recent += nextId
                 steps++
                 if (nextId == EOS_ID) break
             }

@@ -55,7 +55,26 @@ object LatexImporter {
             .replace("\\,", " ")
             .replace("\\;", " ")
             .replace("\\:", " ")
+        s = rewriteRuAliases(s)
         return s.trim()
+    }
+
+    private fun rewriteRuAliases(raw: String): String {
+        var text = raw
+        val aliases = listOf(
+            "arctg" to "\\arctan",
+            "arcctg" to "\\operatorname{arccot}",
+            "tg" to "\\tan",
+            "ctg" to "\\cot",
+            "lg" to "\\log",
+            "sh" to "\\sinh",
+            "ch" to "\\cosh",
+            "th" to "\\tanh",
+        )
+        for ((alias, replacement) in aliases) {
+            text = Regex("""(?<![A-Za-z\\])\\?$alias(?![A-Za-z])""").replace(text) { replacement }
+        }
+        return text
     }
 
     /**

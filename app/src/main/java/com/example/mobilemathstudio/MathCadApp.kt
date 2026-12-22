@@ -48,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.mobilemathstudio.math.CasWorker
+import com.example.mobilemathstudio.ocr.DownloadProgress
 import com.example.mobilemathstudio.ocr.InstallProgress
 import com.example.mobilemathstudio.ocr.OcrEngine
 import com.example.mobilemathstudio.ocr.OcrModelManager
@@ -120,6 +121,8 @@ fun MathCadApp() {
     var showOcrInstall by remember { mutableStateOf(false) }
     var ocrInstallBusy by remember { mutableStateOf(false) }
     var ocrInstallProgress by remember { mutableStateOf<InstallProgress?>(null) }
+    var ocrDownloadProgress by remember { mutableStateOf<DownloadProgress?>(null) }
+    var ocrDownloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var ocrInstallError by remember { mutableStateOf<String?>(null) }
     var ocrBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var ocrRecognizing by remember { mutableStateOf(false) }
@@ -387,6 +390,10 @@ fun MathCadApp() {
                         ocrSizeLabel = ocrSizeLabel,
                         ocrBusy = ocrInstallBusy,
                         onInstallOcr = {
+                            ocrInstallError = null
+                            showOcrInstall = true
+                        },
+                        onDownloadOcr = {
                             ocrInstallError = null
                             showOcrInstall = true
                         },
@@ -734,8 +741,36 @@ fun MathCadApp() {
             OcrInstallDialog(
                 busy = ocrInstallBusy,
                 progress = ocrInstallProgress,
+                download = ocrDownloadProgress,
                 error = ocrInstallError,
+                onDownload = {
+                    ocrInstallBusy = true
+                    ocrInstallError = null
+                    ocrDownloadJob = scope.launch {
+                        val installed = ocrManager.downloadAndInstall { phase ->
+                            scope.launch { ocrDownloadProgress = phase }
+                        }
+                        ocrInstallBusy = false
+                        ocrDownloadProgress = null
+                        installed.fold(
+                            onSuccess = {
+                                ocrEngine?.close()
+                                ocrEngine = null
+                                refreshOcrStatus()
+                                showOcrInstall = false
+                            },
+                            onFailure = { error ->
+                                ocrInstallError = error.message ?: error.toString()
+                                showOcrInstall = true
+                            },
+                        )
+                    }
+                },
                 onInstall = launchOcrZipPicker,
+                onCancelDownload = {
+                    ocrManager.cancelDownload()
+                    ocrDownloadJob?.cancel()
+                },
                 onDismiss = { if (!ocrInstallBusy) showOcrInstall = false },
             )
         }

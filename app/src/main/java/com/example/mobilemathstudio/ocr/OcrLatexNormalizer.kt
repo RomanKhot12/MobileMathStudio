@@ -35,6 +35,7 @@ object OcrLatexNormalizer {
         text = fixSuperscriptArtifacts(text)
         text = text.replace("\\,", "")
         text = dropTrailingCasesBreak(text)
+        text = normalizeRuAliases(text)
         text = compactMathSpaces(text)
         text = fixSuperscriptArtifacts(text)
         text = unwrapCasesRows(text)
@@ -134,6 +135,27 @@ object OcrLatexNormalizer {
         while (previous != text) {
             previous = text
             text = OVERLINE_DOUBLE.replace(text, "\\\\overline{$1}")
+        }
+        return text
+    }
+
+    private fun normalizeRuAliases(source: String): String {
+        var text = source
+        val aliases = listOf(
+            "arctg" to "\\arctan",
+            "arcctg" to "\\operatorname{arccot}",
+            "tg" to "\\tan",
+            "ctg" to "\\cot",
+            "lg" to "\\log_{10}",
+            "sh" to "\\sinh",
+            "ch" to "\\cosh",
+            "th" to "\\tanh",
+        )
+        for ((alias, replacement) in aliases) {
+            val spaced = alias.toCharArray().joinToString("""\s*""")
+            text = Regex("""\\(?:operatorname\*?|mathrm|mathsf)\s*\{\s*$spaced\s*\}""").replace(text) { replacement }
+            text = Regex("""\\$alias(?![A-Za-z])""").replace(text) { replacement }
+            text = Regex("""(?<![A-Za-z\\])$alias(?![A-Za-z])""").replace(text) { replacement }
         }
         return text
     }

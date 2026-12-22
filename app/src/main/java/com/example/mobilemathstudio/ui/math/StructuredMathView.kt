@@ -290,7 +290,13 @@ private fun MathNodeView(
                     thickness = 1.2.dp,
                     color = scope.textColor,
                 )
-                SlotBox(node.den, path + 1, fontSize * 0.8f, scope)
+                SlotBox(
+                    node.den,
+                    path + 1,
+                    fontSize * 0.8f,
+                    scope,
+                    modifier = if (containsRoot(node.den)) Modifier.padding(top = 3.dp) else Modifier,
+                )
             }
         }
         is MathNode.Power -> {
@@ -897,6 +903,15 @@ fun MathKeyGlyph(
             }
         }
     }
+}
+
+private fun containsRoot(node: MathNode): Boolean = when (node) {
+    is MathNode.Root -> true
+    is MathNode.Row -> node.children.any { containsRoot(it) }
+    is MathNode.Parens -> containsRoot(node.inner)
+    is MathNode.Fraction -> containsRoot(node.num) || containsRoot(node.den)
+    is MathNode.Power -> containsRoot(node.base) || containsRoot(node.exp)
+    else -> false
 }
 
 enum class MathKeyKind { Fraction, Power, Subscript, Sqrt, NthRoot }

@@ -14,6 +14,8 @@ object MathEngine {
 
     private fun solveRealRaw(raw: String): SolveOutcome {
         return try {
+            expandPlusMinus(raw, complex = false)?.let { return it }
+            IntegralIdentity.check(raw)?.let { return it }
             CalculusAndMatrixSolver.solve(raw, complex = false)?.let { return it }
             val prepared = SymjaEngine.prepareUserInput(raw)
             // Real mode is strictly ℝ: if the user typed `i`, evaluate over ℂ then
@@ -106,6 +108,8 @@ object MathEngine {
      */
     fun solveComplex(raw: String): SolveOutcome {
         return try {
+            expandPlusMinus(raw, complex = true)?.let { return it }
+            IntegralIdentity.check(raw)?.let { return it }
             CalculusAndMatrixSolver.solve(raw, complex = true)?.let { return it }
             val prepared = SymjaEngine.prepareUserInput(SymjaEngine.encodeSubscripts(raw))
             val hasI = SymjaEngine.hasImaginaryUnit(prepared)
@@ -166,6 +170,7 @@ object MathEngine {
             return SolveOutcome.Error("System needs at least 2 equations", 0, 0)
         }
         val rawResult = try {
+            IntegralIdentity.checkSystem(cleaned)?.let { return it }
             InequalityDomainSolver.solveSystemInequalities(cleaned)?.let { return it }
             solveMixedEquationInequalitySystem(cleaned)?.let { return it }
 
@@ -328,6 +333,16 @@ object MathEngine {
         solveSystem(equations, com.example.mobilemathstudio.settings.NumberDomain.Complex)
 
     /** Original local recursive-descent path (fallback). */
+    private fun expandPlusMinus(raw: String, complex: Boolean): SolveOutcome? {
+        if ('±' !in raw && "\\pm" !in raw) return null
+        val branches = PlusMinus.expand(raw)
+        if (branches.size <= 1) return null
+        val outcomes = branches.map { branch ->
+            if (complex) solveComplex(branch) else solve(branch)
+        }
+        return PlusMinus.merge(outcomes)
+    }
+
     fun solveLocal(raw: String): SolveOutcome {
         val source = raw.trim()
         if (source.isBlank()) {
