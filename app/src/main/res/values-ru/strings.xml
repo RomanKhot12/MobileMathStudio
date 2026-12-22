@@ -247,6 +247,11 @@
     <string name="ocr_error_crop">Выделите область побольше вокруг формулы</string>
     <string name="settings_ocr">Офлайн-модель формул</string>
     <string name="settings_ocr_installed">Установлена · %1$s</string>
+    <string name="settings_ocr_version">Версия модели: %1$s</string>
+    <string name="settings_ocr_sync">Синхронизировать с GitHub</string>
+    <string name="settings_ocr_latest">Установлена последняя версия (%1$s)</string>
+    <string name="settings_ocr_updated">Модель обновлена до %1$s</string>
+    <string name="settings_ocr_sync_failed">Не удалось синхронизировать модель с GitHub. Можно скачать её или установить локальный ZIP.</string>
     <string name="settings_ocr_missing">Не установлена</string>
     <string name="settings_ocr_install">Установить</string>
     <string name="settings_ocr_delete">Удалить</string>

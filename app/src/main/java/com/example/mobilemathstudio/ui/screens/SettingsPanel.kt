@@ -109,8 +109,14 @@ fun SettingsPanel(
     ocrInstalled: Boolean = false,
     ocrSizeLabel: String = "",
     ocrBusy: Boolean = false,
+    ocrVersion: String? = null,
+    ocrSyncMessage: String? = null,
+    ocrDownloadPercent: Int? = null,
+    ocrDownloadLabel: String? = null,
     onInstallOcr: () -> Unit = {},
     onDownloadOcr: () -> Unit = {},
+    onSyncOcr: () -> Unit = {},
+    onCancelOcr: () -> Unit = {},
     onDeleteOcr: () -> Unit = {},
     rootModifier: Modifier = Modifier,
 ) {
@@ -364,12 +370,18 @@ fun SettingsPanel(
                 installed = ocrInstalled,
                 sizeLabel = ocrSizeLabel,
                 busy = ocrBusy,
+                version = ocrVersion,
+                syncMessage = ocrSyncMessage,
+                downloadPercent = ocrDownloadPercent,
+                downloadLabel = ocrDownloadLabel,
                 dark = dark,
                 pixel = pixel,
                 primary = primary,
                 muted = muted,
                 onInstall = onInstallOcr,
                 onDownload = onDownloadOcr,
+                onSync = onSyncOcr,
+                onCancel = onCancelOcr,
                 onDelete = onDeleteOcr,
             )
 
@@ -531,12 +543,18 @@ private fun OcrModelStatusRow(
     installed: Boolean,
     sizeLabel: String,
     busy: Boolean,
+    version: String?,
+    syncMessage: String?,
+    downloadPercent: Int?,
+    downloadLabel: String?,
     dark: Boolean,
     pixel: Boolean,
     primary: Color,
     muted: Color,
     onInstall: () -> Unit,
     onDownload: () -> Unit,
+    onSync: () -> Unit,
+    onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -576,21 +594,51 @@ private fun OcrModelStatusRow(
             style = MaterialTheme.typography.bodyMedium,
             color = primary,
         )
+        if (!version.isNullOrBlank()) {
+            Text(
+                text = stringResource(R.string.settings_ocr_version, version),
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+            )
+        }
         Text(
             text = stringResource(R.string.ocr_install_body),
             style = MaterialTheme.typography.bodySmall,
             color = muted,
         )
+        if (!syncMessage.isNullOrBlank()) {
+            Text(
+                text = syncMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = primary,
+            )
+        }
+        if (busy && downloadPercent != null) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { (downloadPercent.coerceIn(0, 100)) / 100f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (!downloadLabel.isNullOrBlank()) {
+                Text(text = downloadLabel, style = MaterialTheme.typography.bodySmall, color = muted)
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (installed) {
-                TextButton(onClick = { confirmDelete = true }, enabled = !busy) {
+            TextButton(onClick = onSync, enabled = !busy) {
+                Text(stringResource(R.string.settings_ocr_sync))
+            }
+            if (busy) {
+                TextButton(onClick = onCancel) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            } else if (installed) {
+                TextButton(onClick = { confirmDelete = true }) {
                     Text(stringResource(R.string.settings_ocr_delete))
                 }
             } else {
-                TextButton(onClick = onDownload, enabled = !busy) {
+                TextButton(onClick = onDownload) {
                     Text(stringResource(R.string.ocr_download_model))
                 }
-                TextButton(onClick = onInstall, enabled = !busy) {
+                TextButton(onClick = onInstall) {
                     Text(stringResource(R.string.ocr_install_zip))
                 }
             }

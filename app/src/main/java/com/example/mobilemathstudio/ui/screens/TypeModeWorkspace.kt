@@ -39,6 +39,11 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -1543,6 +1548,7 @@ private fun SolvingHint(accent: Color) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun ResultRow(
     cell: InputCell,
@@ -1578,7 +1584,7 @@ private fun ResultRow(
     }
     // No weight(1f) here: inside the unbounded canvas a weighted child is
     // measured with maxWidth 0 and the answer overflows under the toggle.
-    Row(
+    androidx.compose.foundation.layout.FlowRow(
         modifier = Modifier
             .padding(top = 6.dp)
             .graphicsLayer {
@@ -1594,7 +1600,8 @@ private fun ResultRow(
             .wrapContentWidth(align = Alignment.Start, unbounded = true)
             .wrapContentHeight(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
@@ -1717,14 +1724,16 @@ private fun AnswerCopyButtons(text: String, color: Color) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        CopyChip(
-            label = if (copied == "text") "✓" else stringResource(R.string.answer_copy_text),
+        CopyIconButton(
+            copied = copied == "text",
+            icon = Icons.Rounded.ContentCopy,
             description = stringResource(R.string.cd_copy_answer_text),
             color = color,
             onClick = { copy("text", com.example.mobilemathstudio.math.AnswerCopy.plain(text)) },
         )
-        CopyChip(
-            label = if (copied == "latex") "✓" else stringResource(R.string.answer_copy_latex),
+        CopyIconButton(
+            copied = copied == "latex",
+            icon = Icons.Rounded.Code,
             description = stringResource(R.string.cd_copy_answer_latex),
             color = color,
             onClick = { copy("latex", com.example.mobilemathstudio.math.AnswerCopy.latex(text)) },
@@ -1733,17 +1742,28 @@ private fun AnswerCopyButtons(text: String, color: Color) {
 }
 
 @Composable
-private fun CopyChip(label: String, description: String, color: Color, onClick: () -> Unit) {
+private fun CopyIconButton(
+    copied: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    color: Color,
+    onClick: () -> Unit,
+) {
     Box(
         modifier = Modifier
             .height(34.dp)
+            .widthIn(min = 34.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .semantics { contentDescription = description }
-            .padding(horizontal = 8.dp),
+            .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = label, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Icon(
+            imageVector = if (copied) Icons.Rounded.Check else icon,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 

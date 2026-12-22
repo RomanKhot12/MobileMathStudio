@@ -248,6 +248,11 @@
     <string name="ocr_error_crop">Select a larger area around the formula</string>
     <string name="settings_ocr">Offline formula model</string>
     <string name="settings_ocr_installed">Installed · %1$s</string>
+    <string name="settings_ocr_version">Model version: %1$s</string>
+    <string name="settings_ocr_sync">Sync from GitHub</string>
+    <string name="settings_ocr_latest">Latest version is installed (%1$s)</string>
+    <string name="settings_ocr_updated">Model updated to %1$s</string>
+    <string name="settings_ocr_sync_failed">Could not sync the model from GitHub. You can still download it or install a local ZIP.</string>
     <string name="settings_ocr_missing">Not installed</string>
     <string name="settings_ocr_install">Install</string>
     <string name="settings_ocr_delete">Delete</string>

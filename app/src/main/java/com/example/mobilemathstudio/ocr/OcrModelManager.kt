@@ -15,14 +15,23 @@ import java.util.zip.ZipFile
  */
 class OcrModelManager(context: Context) {
     private val appContext = context.applicationContext
-    val modelDir: File = File(File(appContext.filesDir, "ocr_model"), "v1")
+    private val modelRoot: File = File(appContext.filesDir, "ocr_model")
+    val modelDir: File = File(modelRoot, "v1")
+    private val stagingDir: File = File(modelRoot, "staging")
     @Volatile private var downloadCancelled = false
 
     fun cancelDownload() {
         downloadCancelled = true
     }
 
-    fun isInstalled(): Boolean = REQUIRED_FILES.all { File(modelDir, it).isFile }
+    fun isInstalled(): Boolean = OcrModelActivation.isComplete(modelDir)
+
+    fun installedVersion(): String? {
+        val manifest = File(modelDir, "manifest.json")
+        if (!manifest.isFile) return null
+        val match = Regex(""""version"\s*:\s*"?([^",}\s]+)"?"""").find(manifest.readText()) ?: return null
+        return GithubOcrRelease.displayVersion(match.groupValues[1])
+    }
 
     fun unpackedBytes(): Long {
         if (!modelDir.isDirectory) return 0L
@@ -35,19 +44,13 @@ class OcrModelManager(context: Context) {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val stagingZip = File(appContext.cacheDir, "ocr_import.zip")
-            val stagingDir = File(appContext.cacheDir, "ocr_unpack_staging")
             try {
                 onProgress(InstallProgress.Copying)
                 copyUri(uri, stagingZip)
                 onProgress(InstallProgress.Verifying)
-                verifyZip(stagingZip)
+                verifyZip(stagingZip, EXPECTED_SHA256)
                 onProgress(InstallProgress.Unpacking)
-                if (stagingDir.exists()) stagingDir.deleteRecursively()
-                stagingDir.mkdirs()
-                unpackZip(stagingZip, stagingDir)
-                val unpacked = locateModelRoot(stagingDir)
-                    ?: error("Archive is missing encoder_model.onnx, decoder_model.onnx, tokenizer.json or manifest.json")
-                replaceModelDir(unpacked)
+                unpackAndActivate(stagingZip)
             } finally {
                 stagingZip.delete()
                 stagingDir.deleteRecursively()
@@ -72,10 +75,10 @@ class OcrModelManager(context: Context) {
         if (!dest.isFile || dest.length() <= 0L) error("Selected archive is empty")
     }
 
-    private fun verifyZip(zip: File) {
+    private fun verifyZip(zip: File, expectedSha256: String) {
         val digest = sha256(zip)
-        if (!digest.equals(EXPECTED_SHA256, ignoreCase = true)) {
-            error("SHA-256 mismatch: expected $EXPECTED_SHA256, got $digest")
+        if (!digest.equals(expectedSha256, ignoreCase = true)) {
+            error("SHA-256 mismatch: expected $expectedSha256, got $digest")
         }
         ZipFile(zip).use { opened ->
             val names = opened.entries().asSequence().map { it.name }.toList()
@@ -110,17 +113,68 @@ class OcrModelManager(context: Context) {
         return nested
     }
 
-    private fun replaceModelDir(unpacked: File) {
-        val parent = modelDir.parentFile ?: error("Missing OCR model parent")
-        parent.mkdirs()
-        if (modelDir.exists() && !modelDir.deleteRecursively()) {
-            error("Could not replace the previous OCR model")
+    private fun unpackAndActivate(zip: File) {
+        if (stagingDir.exists()) stagingDir.deleteRecursively()
+        stagingDir.mkdirs()
+        unpackZip(zip, stagingDir)
+        val unpacked = locateModelRoot(stagingDir)
+            ?: error("Archive is missing encoder_model.onnx, decoder_model.onnx, tokenizer.json or manifest.json")
+        OcrModelActivation.activate(modelDir, unpacked)
+    }
+
+    suspend fun syncFromGithub(
+        onProgress: (DownloadProgress) -> Unit = {},
+    ): Result<OcrSyncResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val asset = fetchLatestAsset()
+            val remote = GithubOcrRelease.displayVersion(asset.tagName)
+            val local = installedVersion()
+            val healthy = isInstalled() && local != null
+            if (healthy && GithubOcrRelease.compareVersions(local!!, remote) >= 0) {
+                return@runCatching OcrSyncResult.UpToDate(remote)
+            }
+            val expected = GithubOcrRelease.expectedSha256(asset)
+                ?: error("GitHub release $remote has no SHA-256 digest")
+            val stagingZip = File(appContext.cacheDir, "ocr_download.zip")
+            downloadCancelled = false
+            try {
+                downloadZip(stagingZip, asset.downloadUrl, onProgress)
+                onProgress(DownloadProgress.Verifying)
+                verifyZip(stagingZip, expected)
+                onProgress(DownloadProgress.Unpacking)
+                unpackAndActivate(stagingZip)
+            } finally {
+                stagingZip.delete()
+                stagingDir.deleteRecursively()
+            }
+            OcrSyncResult.Updated(remote)
         }
-        if (!unpacked.renameTo(modelDir)) {
-            unpacked.copyRecursively(modelDir, overwrite = true)
-            unpacked.deleteRecursively()
+    }
+
+    private fun fetchLatestAsset(): GithubOcrAsset {
+        val connection = (java.net.URL(LATEST_RELEASE_URL).openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 20_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "MobileMathStudio")
+            setRequestProperty("Accept", "application/vnd.github+json")
         }
-        if (!isInstalled()) error("Unpacked model is incomplete")
+        try {
+            connection.connect()
+            val code = connection.responseCode
+            if (code == 403 || code == 429) {
+                error("GitHub API is unavailable (HTTP $code). You can still download the model or install a local ZIP.")
+            }
+            if (code !in 200..299) {
+                error("GitHub API failed: HTTP $code. You can still download the model or install a local ZIP.")
+            }
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            return GithubOcrRelease.parse(body)
+        } catch (_: java.io.IOException) {
+            error("GitHub is unavailable. You can still download the model or install a local ZIP.")
+        } finally {
+            connection.disconnect()
+        }
     }
 
     suspend fun downloadAndInstall(
@@ -128,19 +182,13 @@ class OcrModelManager(context: Context) {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val stagingZip = File(appContext.cacheDir, "ocr_download.zip")
-            val stagingDir = File(appContext.cacheDir, "ocr_unpack_staging")
             downloadCancelled = false
             try {
-                downloadZip(stagingZip, onProgress)
+                downloadZip(stagingZip, DEFAULT_MODEL_URL, onProgress)
                 onProgress(DownloadProgress.Verifying)
-                verifyZip(stagingZip)
+                verifyZip(stagingZip, EXPECTED_SHA256)
                 onProgress(DownloadProgress.Unpacking)
-                if (stagingDir.exists()) stagingDir.deleteRecursively()
-                stagingDir.mkdirs()
-                unpackZip(stagingZip, stagingDir)
-                val unpacked = locateModelRoot(stagingDir)
-                    ?: error("Archive is missing encoder_model.onnx, decoder_model.onnx, tokenizer.json or manifest.json")
-                replaceModelDir(unpacked)
+                unpackAndActivate(stagingZip)
             } finally {
                 stagingZip.delete()
                 stagingDir.deleteRecursively()
@@ -148,9 +196,10 @@ class OcrModelManager(context: Context) {
         }
     }
 
-    private fun downloadZip(dest: File, onProgress: (DownloadProgress) -> Unit) {
+    private fun downloadZip(dest: File, url: String, onProgress: (DownloadProgress) -> Unit) {
         dest.parentFile?.mkdirs()
-        val connection = (java.net.URL(DEFAULT_MODEL_URL).openConnection() as java.net.HttpURLConnection).apply {
+        val connection = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+            setRequestProperty("User-Agent", "MobileMathStudio")
             connectTimeout = 20_000
             readTimeout = 30_000
             instanceFollowRedirects = true
@@ -183,6 +232,8 @@ class OcrModelManager(context: Context) {
     }
 
     companion object {
+        const val LATEST_RELEASE_URL =
+            "https://api.github.com/repos/RomanKhot12/MobileMathOCR-Models/releases/latest"
         const val DEFAULT_MODEL_URL =
             "https://github.com/RomanKhot12/MobileMathOCR-Models/releases/download/v1/mobile_math_ocr_v1.zip"
         const val EXPECTED_SHA256 =
@@ -235,6 +286,11 @@ enum class InstallProgress {
     Copying,
     Verifying,
     Unpacking,
+}
+
+sealed class OcrSyncResult {
+    data class UpToDate(val version: String) : OcrSyncResult()
+    data class Updated(val version: String) : OcrSyncResult()
 }
 
 sealed class DownloadProgress {

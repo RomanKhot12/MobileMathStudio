@@ -49,6 +49,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.mobilemathstudio.math.CasWorker
 import com.example.mobilemathstudio.ocr.DownloadProgress
+import com.example.mobilemathstudio.ocr.OcrSyncResult
 import com.example.mobilemathstudio.ocr.InstallProgress
 import com.example.mobilemathstudio.ocr.OcrEngine
 import com.example.mobilemathstudio.ocr.OcrModelManager
@@ -118,6 +119,8 @@ fun MathCadApp() {
     var ocrEngine by remember { mutableStateOf<OcrEngine?>(null) }
     var ocrInstalled by remember { mutableStateOf(ocrManager.isInstalled()) }
     var ocrSizeLabel by remember { mutableStateOf(formatOcrSize(ocrManager.unpackedBytes())) }
+    var ocrVersion by remember { mutableStateOf(ocrManager.installedVersion()) }
+    var ocrSyncMessage by remember { mutableStateOf<String?>(null) }
     var showOcrInstall by remember { mutableStateOf(false) }
     var ocrInstallBusy by remember { mutableStateOf(false) }
     var ocrInstallProgress by remember { mutableStateOf<InstallProgress?>(null) }
@@ -190,6 +193,7 @@ fun MathCadApp() {
     fun refreshOcrStatus() {
         ocrInstalled = ocrManager.isInstalled()
         ocrSizeLabel = formatOcrSize(ocrManager.unpackedBytes())
+        ocrVersion = ocrManager.installedVersion()
     }
 
     val ocrZipPicker = rememberLauncherForActivityResult(
@@ -389,6 +393,57 @@ fun MathCadApp() {
                         ocrInstalled = ocrInstalled,
                         ocrSizeLabel = ocrSizeLabel,
                         ocrBusy = ocrInstallBusy,
+                        ocrVersion = ocrVersion,
+                        ocrSyncMessage = ocrSyncMessage,
+                        ocrDownloadPercent = (ocrDownloadProgress as? DownloadProgress.Downloading)?.percent,
+                        ocrDownloadLabel = (ocrDownloadProgress as? DownloadProgress.Downloading)?.let { progress ->
+                            context.getString(
+                                R.string.ocr_progress_download,
+                                progress.percent,
+                                progress.copied / (1024.0 * 1024.0),
+                                if (progress.total > 0L) progress.total / (1024.0 * 1024.0) else 22.06,
+                            )
+                        },
+                        onSyncOcr = {
+                            ocrInstallBusy = true
+                            ocrSyncMessage = null
+                            ocrDownloadJob = scope.launch {
+                                val synced = ocrManager.syncFromGithub { phase ->
+                                    scope.launch { ocrDownloadProgress = phase }
+                                }
+                                ocrInstallBusy = false
+                                ocrDownloadProgress = null
+                                synced.fold(
+                                    onSuccess = { result ->
+                                        when (result) {
+                                            is OcrSyncResult.UpToDate -> {
+                                                ocrSyncMessage = context.getString(
+                                                    R.string.settings_ocr_latest,
+                                                    result.version,
+                                                )
+                                            }
+                                            is OcrSyncResult.Updated -> {
+                                                ocrEngine?.close()
+                                                ocrEngine = null
+                                                refreshOcrStatus()
+                                                ocrSyncMessage = context.getString(
+                                                    R.string.settings_ocr_updated,
+                                                    result.version,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onFailure = { error ->
+                                        ocrSyncMessage = error.message
+                                            ?: context.getString(R.string.settings_ocr_sync_failed)
+                                    },
+                                )
+                            }
+                        },
+                        onCancelOcr = {
+                            ocrManager.cancelDownload()
+                            ocrDownloadJob?.cancel()
+                        },
                         onInstallOcr = {
                             ocrInstallError = null
                             showOcrInstall = true
