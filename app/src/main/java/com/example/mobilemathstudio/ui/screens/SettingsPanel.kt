@@ -268,6 +268,23 @@ fun SettingsPanel(
                 color = muted,
             )
 
+            SectionLabel(stringResource(R.string.settings_set_layout), scheme.primary, pixel)
+            ChipRow(
+                options = com.example.mobilemathstudio.settings.SetLayout.entries.map { it to setLayoutLabel(it) },
+                selected = settings.setLayout,
+                onSelect = { onSettingsChange(settings.copy(setLayout = it)) },
+                dark = dark,
+                pixel = pixel,
+            )
+            Text(
+                text = com.example.mobilemathstudio.settings.formatSets(
+                    "{x = 1} ∪ {x = 2}",
+                    settings.setLayout,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
+            )
+
             SectionLabel(stringResource(R.string.settings_decimal_precision), scheme.primary, pixel)
             DecimalPrecisionRow(
                 places = DecimalDisplay.clamp(settings.decimalPlaces),
@@ -1078,6 +1095,12 @@ private fun languageLabel(language: AppLanguage): String = when (language) {
 private fun answerLayoutLabel(layout: AnswerLayout): String = when (layout) {
     AnswerLayout.Column -> stringResource(R.string.answer_layout_column)
     AnswerLayout.Inline -> stringResource(R.string.answer_layout_inline)
+}
+
+@Composable
+private fun setLayoutLabel(layout: com.example.mobilemathstudio.settings.SetLayout): String = when (layout) {
+    com.example.mobilemathstudio.settings.SetLayout.Inline -> stringResource(R.string.set_layout_inline)
+    com.example.mobilemathstudio.settings.SetLayout.Multiline -> stringResource(R.string.set_layout_multiline)
 }
 
 @Composable

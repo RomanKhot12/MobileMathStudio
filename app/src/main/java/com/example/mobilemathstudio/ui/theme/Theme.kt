@@ -58,6 +58,9 @@ val LocalDesignStyle = staticCompositionLocalOf { DesignStyle.GooglePixel }
 /** How multi-variable answers are printed wherever a result is shown. */
 val LocalAnswerLayout = staticCompositionLocalOf { AnswerLayout.Column }
 
+/** How unions and intersections are printed on the canvas and in export. */
+val LocalSetLayout = staticCompositionLocalOf { com.example.mobilemathstudio.settings.SetLayout.Multiline }
+
 /** Digits after the decimal used by the ≈ answer toggle. */
 val LocalDecimalPlaces = staticCompositionLocalOf { DecimalDisplay.DEFAULT_PLACES }
 
@@ -115,6 +118,7 @@ fun MathCadTheme(
     @Suppress("UNUSED_PARAMETER") accentColor: Color = WindowsAccentBlue,
     performance: PerformanceSnapshot = PerformanceSnapshot(),
     answerLayout: AnswerLayout = AnswerLayout.Column,
+    setLayout: com.example.mobilemathstudio.settings.SetLayout = com.example.mobilemathstudio.settings.SetLayout.Multiline,
     decimalPlaces: Int = DecimalDisplay.DEFAULT_PLACES,
     language: AppLanguage = AppLanguage.System,
     liquidGlassEnabled: Boolean = true,
@@ -130,6 +134,7 @@ fun MathCadTheme(
         themeMode = themeMode,
         performance = performance,
         answerLayout = answerLayout,
+        setLayout = setLayout,
         decimalPlaces = decimalPlaces,
         language = language,
         liquidGlassEnabled = liquidGlassEnabled,
@@ -159,6 +164,7 @@ private fun PixelTheme(
     themeMode: ThemeMode,
     performance: PerformanceSnapshot,
     answerLayout: AnswerLayout,
+    setLayout: com.example.mobilemathstudio.settings.SetLayout,
     decimalPlaces: Int,
     language: AppLanguage,
     liquidGlassEnabled: Boolean,
@@ -193,6 +199,7 @@ private fun PixelTheme(
         LocalAccentColor provides colorScheme.primary,
         LocalAnimationsEnabled provides animations,
         LocalAnswerLayout provides answerLayout,
+        LocalSetLayout provides setLayout,
         LocalDecimalPlaces provides DecimalDisplay.clamp(decimalPlaces),
         LocalGlassQuality provides effectiveGlassQuality,
         LocalLiquidGlassEnabled provides liquidGlassEnabled,

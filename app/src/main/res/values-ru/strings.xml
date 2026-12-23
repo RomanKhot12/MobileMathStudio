@@ -60,6 +60,9 @@
     <string name="settings_answer_layout">Формат вывода переменных</string>
     <string name="answer_layout_column">В столбец</string>
     <string name="answer_layout_inline">В строку</string>
+    <string name="settings_set_layout">Формат множеств и объединений</string>
+    <string name="set_layout_inline">В строку</string>
+    <string name="set_layout_multiline">Построчно</string>
     <string name="settings_decimal_precision">Точность после запятой</string>
     <string name="settings_decimal_precision_value">%1$d знаков после запятой</string>
     <string name="settings_decimal_precision_option">%1$d знаков</string>

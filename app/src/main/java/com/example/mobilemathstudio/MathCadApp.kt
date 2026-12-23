@@ -348,6 +348,7 @@ fun MathCadApp() {
         accentColor = settings.accentColor,
         performance = performance,
         answerLayout = settings.answerLayout,
+        setLayout = settings.setLayout,
         decimalPlaces = settings.decimalPlaces,
         language = settings.language,
         liquidGlassEnabled = settings.liquidGlassEnabled,

@@ -52,6 +52,8 @@ data class AppSettings(
     val historyRetention: HistoryRetention = HistoryRetention.TwoDays,
     val historyMode: HistoryMode = HistoryMode.Auto,
     val answerLayout: AnswerLayout = AnswerLayout.Column,
+    /** Multiline unions are the default so long set answers stay readable in PDF. */
+    val setLayout: SetLayout = SetLayout.Multiline,
     /** Digits after the decimal shown by the ≈ toggle. */
     val decimalPlaces: Int = DecimalDisplay.DEFAULT_PLACES,
     /** Master switch for GPU Liquid Glass shaders & hardware backdrop blur over M3 Expressive. */

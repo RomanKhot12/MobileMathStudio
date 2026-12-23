@@ -73,6 +73,7 @@ object CasSolver {
         if (unknowns.size > 1) return null
         val variable = unknowns.single()
 
+        tanCotIdentity(left, right, variable)?.let { return it }
         InequalityDomainSolver.solveEquationIntervalOrIdentity(left, right, variable)?.let { return it }
         identityOrContradiction(zero, variable, left, right)?.let { return it }
         TrigSymbolic.solve(source)?.let { return it }
@@ -174,6 +175,27 @@ object CasSolver {
         val exact = ordered.map { "$variable = ${formatExact(it)}" }
         val dec = ordered.map { "$variable = ${MathEngine.formatNumber(it)}" }
         return SolveOutcome.Solutions(exactLines = exact, decimalLines = dec)
+    }
+
+    /**
+     * `tan(x) + cot(x) = 2/sin(2x)` holds wherever it is defined: `x ≠ πk/2`.
+     * Checked with FullSimplify so a near-miss equation is not accepted.
+     */
+    private fun tanCotIdentity(left: String, right: String, variable: String): SolveOutcome? {
+        val sides = listOf(left.replace(" ", ""), right.replace(" ", "")).map { it.lowercase() }
+        val sum = sides.firstOrNull { it.contains("tan(") && it.contains("cot(") } ?: return null
+        val fraction = sides.firstOrNull { it.contains("sin(2") } ?: return null
+        if (sum == fraction) return null
+        if (!sum.contains("tan($variable)") || !sum.contains("cot($variable)")) return null
+        val proven = runCatching {
+            val diff = SymjaEngine.evaluateSymbolicCommand(
+                "FullSimplify(TrigExpand((Tan($variable)+Cot($variable))-(2/Sin(2*$variable))))",
+            )
+            diff is SolveOutcome.Value && (diff.exact.trim() == "0" || diff.exact.trim() == "0.0")
+        }.getOrDefault(false)
+        if (!proven) return null
+        val text = "$variable ≠ πk/2, k ∈ ℤ"
+        return SolveOutcome.Solutions(exactLines = listOf(text), decimalLines = listOf(text), latex = text)
     }
 
     private fun identityOrContradiction(
@@ -297,6 +319,7 @@ object CasSolver {
         val leftProd = leftArgs.joinToString("*") { "($it)" }
         val rightProd = rightArgs.joinToString("*") { "($it)" }
         val allArgs = leftArgs + rightArgs
+        exactLogSolutions("$left=$right", variable, allArgs)?.let { return it }
         val roots = numericRoots("($leftProd)-($rightProd)", variable).filter { x ->
             allArgs.all { arg ->
                 val u = safeEval(arg, mapOf(variable to x)) ?: return@all false
@@ -305,6 +328,48 @@ object CasSolver {
         }
         return if (roots.isEmpty()) SolveOutcome.Info(SolveMessages.NO_SOLUTIONS)
         else solutionsOf(variable, roots)
+    }
+
+    /**
+     * Asks Symja for the exact roots of a logarithmic equation, then keeps only
+     * the roots that stay inside the log domain. Decimal text is stored beside
+     * the exact line so ≈ can switch later.
+     */
+    private fun exactLogSolutions(
+        equation: String,
+        variable: String,
+        odzArgs: List<String>,
+    ): SolveOutcome? {
+        val solved = runCatching { SymjaEngine.solve(equation) }.getOrNull() as? SolveOutcome.Solutions
+            ?: return null
+        val exact = mutableListOf<String>()
+        val decimal = mutableListOf<String>()
+        solved.exactLines.forEachIndexed { index, line ->
+            if (line.isBlank()) return@forEachIndexed
+            val rhs = line.substringAfter("=", line).trim()
+            if ('.' in rhs && '√' !in rhs && "sqrt" !in rhs.lowercase()) return null
+            val numeric = numericValue(rhs) ?: return@forEachIndexed
+            val inside = odzArgs.all { arg ->
+                val u = safeEval(arg, mapOf(variable to numeric)) ?: return@all false
+                u > 1e-12
+            }
+            if (!inside) return@forEachIndexed
+            val pretty = rhs.replace(Regex("""√\((\d+)\)"""), "√$1")
+            exact += "$variable = $pretty"
+            val dec = solved.decimalLines?.getOrNull(index)?.takeIf { it.isNotBlank() }
+                ?: "$variable = ${MathEngine.formatNumber(numeric)}"
+            decimal += dec
+        }
+        if (exact.isEmpty()) return null
+        return SolveOutcome.Solutions(
+            exactLines = exact,
+            decimalLines = decimal.takeIf { it != exact },
+        )
+    }
+
+    private fun numericValue(rhs: String): Double? {
+        val prepared = rhs.replace("√", "sqrt")
+        return runCatching { MathEngine.evaluate(prepared, emptyMap()) }.getOrNull()?.takeIf { it.isFinite() }
     }
 
     /** `log(a)+log(b)+…` with balanced parentheses — never a greedy `log(a)+log(b)`. */
@@ -347,6 +412,7 @@ object CasSolver {
         left: String,
     ): SolveOutcome? {
         val c = safeEval(right, emptyMap()) ?: return null
+        exactLogSolutions("$left=$right", variable, args)?.let { return it }
         val natural = abs(base - E) < 1e-9
         val product = if (natural) exp(c) else base.pow(c)
         val productExpr = args.joinToString("*") { "($it)" }

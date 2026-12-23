@@ -42,7 +42,10 @@ fun AnswerView(
     onInspect: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val presentation = AnswerMath.present(result)
+    val setLayout = com.example.mobilemathstudio.ui.theme.LocalSetLayout.current
+    val presentation = AnswerMath.present(
+        com.example.mobilemathstudio.settings.formatSets(result, setLayout),
+    )
     if (presentation.blocks.isEmpty()) return
     val exactLines = exact?.let { AnswerMath.split(it) }.orEmpty()
     val useMixed = mixed && layout == AnswerLayout.Column
@@ -114,17 +117,29 @@ private fun BracedAnswer(
                     if (block.brace == AnswerBrace.System) {
                         BraceMark(lines = block.lines.size.coerceAtLeast(1))
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         block.lines.forEach { line ->
                             val at = index
                             index += 1
-                            AnswerLineView(
-                                line = line,
-                                mixed = mixed,
-                                color = color,
-                                fontSize = fontSize,
-                                inspect = inspectOf(line, exactLines.getOrNull(at), onInspect),
-                            )
+                            if (line.label.isEmpty() && (line.value == "∪" || line.value == "∩")) {
+                                Text(
+                                    text = line.value,
+                                    color = color,
+                                    fontSize = fontSize,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                )
+                            } else {
+                                AnswerLineView(
+                                    line = line,
+                                    mixed = mixed,
+                                    color = color,
+                                    fontSize = fontSize,
+                                    inspect = inspectOf(line, exactLines.getOrNull(at), onInspect),
+                                )
+                            }
                         }
                     }
                 }

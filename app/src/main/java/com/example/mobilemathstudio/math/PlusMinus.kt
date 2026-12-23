@@ -3,12 +3,12 @@ package com.example.mobilemathstudio.math
 /** Splits `±` into a `+` branch and a `−` branch and unions the solved lines. */
 object PlusMinus {
     fun expand(raw: String): List<String> {
-        val source = raw.replace("\\pm", "±")
-        val at = source.indexOf('±')
-        if (at < 0) return listOf(source)
-        val prefix = source.substring(0, at)
-        val suffix = source.substring(at + 1)
-        return expand("$prefix+$suffix") + expand("$prefix-$suffix")
+        val source = raw.replace("\\pm", "±").replace("\\mp", "∓")
+        if ('±' !in source && '∓' !in source) return listOf(source)
+        // All ± signs in one formula take the same branch. ∓ takes the opposite sign.
+        val upper = source.replace('±', '+').replace('∓', '-')
+        val lower = source.replace('±', '-').replace('∓', '+')
+        return listOf(upper, lower)
     }
 
     fun merge(outcomes: List<SolveOutcome>): SolveOutcome {

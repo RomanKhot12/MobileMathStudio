@@ -16,7 +16,7 @@ class PixelThemeTest {
 
     @Test
     fun versionIs0113AndUnifiedExpressiveWithLiquidGlassStaysTheDefault() {
-        assertEquals("0.2.1.1", APP_VERSION_NAME)
+        assertEquals("0.2.1.2", APP_VERSION_NAME)
         val fresh = AppSettings()
         assertEquals(DesignStyle.GooglePixel, fresh.designStyle)
         assertEquals(PixelPalette.System, fresh.pixelPalette)

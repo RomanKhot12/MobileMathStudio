@@ -60,6 +60,9 @@
     <string name="settings_answer_layout">Variable answer format</string>
     <string name="answer_layout_column">One per line</string>
     <string name="answer_layout_inline">In one line</string>
+    <string name="settings_set_layout">Sets and unions</string>
+    <string name="set_layout_inline">In one line</string>
+    <string name="set_layout_multiline">Line by line</string>
     <string name="settings_decimal_precision">Decimal precision</string>
     <string name="settings_decimal_precision_value">%1$d digits after the decimal</string>
     <string name="settings_decimal_precision_option">%1$d digits</string>

@@ -165,6 +165,7 @@ class AppStore(context: Context) {
             .put("historyRetention", s.historyRetention.name)
             .put("historyMode", s.historyMode.name)
             .put("answerLayout", s.answerLayout.name)
+            .put("setLayout", s.setLayout.name)
             .put("decimalPlaces", s.decimalPlaces)
             .put("liquidGlassEnabled", s.liquidGlassEnabled)
             .put("liquidGlassBlurDp", s.liquidGlassBlurDp.toDouble())
@@ -199,6 +200,11 @@ class AppStore(context: Context) {
                 answerLayout = runCatching {
                     AnswerLayout.valueOf(o.optString("answerLayout", AnswerLayout.Column.name))
                 }.getOrDefault(AnswerLayout.Column),
+                setLayout = runCatching {
+                    com.example.mobilemathstudio.settings.SetLayout.valueOf(
+                        o.optString("setLayout", com.example.mobilemathstudio.settings.SetLayout.Multiline.name),
+                    )
+                }.getOrDefault(com.example.mobilemathstudio.settings.SetLayout.Multiline),
                 decimalPlaces = DecimalDisplay.clamp(
                     o.optInt("decimalPlaces", DecimalDisplay.DEFAULT_PLACES),
                 ),
